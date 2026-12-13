@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield & Lock foreground -->
+    <path
+        android:fillColor="#E0FBFC"
+        android:pathData="M54,24L32,33V52C32,66.5 41.4,79.8 54,84C66.6,79.8 76,66.5 76,52V33L54,24Z" />
+    <path
+        android:fillColor="#0F4C5C"
+        android:pathData="M46,52V47C46,42.58 49.58,39 54,39C58.42,39 62,42.58 62,47V52H64C65.1,52 66,52.9 66,54V66C66,67.1 65.1,68 64,68H44C42.9,68 42,67.1 42,66V54C42,52.9 42.9,52 44,52H46ZM50,52H58V47C58,44.79 56.21,43 54,43C51.79,43 50,44.79 50,47V52Z" />
+    <path
+        android:fillColor="#F4A261"
+        android:pathData="M54,57A3,3 0 1,0 54,63A3,3 0 1,0 54,57Z" />
+</vector>
