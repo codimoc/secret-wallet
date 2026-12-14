@@ -88,7 +88,7 @@ fun SecretDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(access, maxLines = 1) },
+                title = { Text(domain, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -161,14 +161,14 @@ fun SecretDetailScreen(
                             ) {
                                 Text(
                                     text = secret.domain,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
                                     text = secret.access,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
                                 )
                                 if (secret.timestamp.isNotBlank()) {
                                     Text(

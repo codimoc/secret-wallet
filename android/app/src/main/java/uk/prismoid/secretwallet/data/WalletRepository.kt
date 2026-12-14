@@ -12,10 +12,12 @@ import uk.prismoid.secretwallet.storage.SecretTable
 /**
  * High-level repository mirroring secretwallet/utils/dbutils.py operations,
  * running all storage and PBKDF2/Fernet crypto work safely on Dispatchers.IO / Default.
+ * This is the manager of the SecretTable (independently of the table implementation, AWS or other).
+ * It contains all the high level query operation on the table
  */
 class WalletRepository(
-    private val tableProvider: (WalletConfig) -> SecretTable,
-    private val configProvider: () -> WalletConfig
+    private val tableProvider: (WalletConfig) -> SecretTable, //lambda to get the secret table
+    private val configProvider: () -> WalletConfig //lambda to get the configuration
 ) {
 
     data class ImportResult(
@@ -36,6 +38,9 @@ class WalletRepository(
         val backupId: String?
     )
 
+    /***
+     * This is the function to retrieve the secret table
+     */
     private fun currentTable(): SecretTable = tableProvider(configProvider())
     private fun currentSalt(): String {
         val salt = configProvider().saltKey
@@ -58,9 +63,9 @@ class WalletRepository(
     }
 
     suspend fun listSecrets(domain: String? = null): List<SecretKey> = withContext(Dispatchers.IO) {
-        val table = currentTable()
-        table.createTable()
-        table.queryRecords(domain)
+        val table = currentTable() //get the SecretTable handle
+        table.createTable() //allocate the table on the remote storage using the handle. Returns if it is already allocated
+        table.queryRecords(domain) //high level operation
     }
 
     suspend fun queryByPattern(pattern: String): List<SecretKey> {
