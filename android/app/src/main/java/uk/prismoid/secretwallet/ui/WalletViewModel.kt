@@ -45,7 +45,10 @@ data class WalletUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val passwordPrompt: PasswordPromptState? = null,
-    val reconfProgress: WalletRepository.ReconfProgress? = null
+    val reconfProgress: WalletRepository.ReconfProgress? = null,
+    val settingsUnlocked: Boolean = false,
+    val settingsAuthLoading: Boolean = false,
+    val settingsAuthError: String? = null
 )
 
 class WalletViewModel(application: Application) : AndroidViewModel(application) {
@@ -118,13 +121,78 @@ class WalletViewModel(application: Application) : AndroidViewModel(application) 
 
     fun lockWallet() {
         sessionManager.lock()
-        _uiState.update { it.copy(selectedSecret = null, statusMessage = "Wallet locked") }
+        _uiState.update {
+            it.copy(
+                selectedSecret = null,
+                settingsUnlocked = false,
+                settingsAuthError = null,
+                statusMessage = "Wallet locked"
+            )
+        }
+    }
+
+    fun lockSettings() {
+        _uiState.update {
+            it.copy(
+                settingsUnlocked = false,
+                settingsAuthLoading = false,
+                settingsAuthError = null
+            )
+        }
+    }
+
+    fun clearSettingsAuthError() {
+        _uiState.update { it.copy(settingsAuthError = null) }
+    }
+
+    fun unlockSettingsWithDevicePassword(devicePassword: String) {
+        val expectedSalt = configStore.getConfig().saltKey
+        if (expectedSalt.isBlank()) {
+            _uiState.update { it.copy(settingsUnlocked = true, settingsAuthError = null) }
+            return
+        }
+        if (devicePassword.isEmpty()) {
+            _uiState.update { it.copy(settingsAuthError = "Enter your device password.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(settingsAuthLoading = true, settingsAuthError = null) }
+            val valid = withContext(Dispatchers.Default) {
+                CryptUtils.verifyDevicePassword(devicePassword, expectedSalt)
+            }
+            if (valid) {
+                _uiState.update {
+                    it.copy(
+                        settingsUnlocked = true,
+                        settingsAuthLoading = false,
+                        settingsAuthError = null
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        settingsUnlocked = false,
+                        settingsAuthLoading = false,
+                        settingsAuthError = "Incorrect device password."
+                    )
+                }
+            }
+        }
     }
 
     fun onAppBackgrounded() {
-        if (configStore.getConfig().lockOnBackground && sessionManager.state.value.isUnlocked) {
-            sessionManager.lock()
-            _uiState.update { it.copy(selectedSecret = null) }
+        if (configStore.getConfig().lockOnBackground) {
+            if (sessionManager.state.value.isUnlocked) {
+                sessionManager.lock()
+            }
+            _uiState.update {
+                it.copy(
+                    selectedSecret = null,
+                    settingsUnlocked = false,
+                    settingsAuthLoading = false,
+                    settingsAuthError = null
+                )
+            }
         }
     }
 

@@ -49,6 +49,23 @@ object CryptUtils {
     }
 
     /**
+     * Verifies [configPassword] against a stored device [expectedSaltKey]
+     * using constant-time comparison.
+     */
+    fun verifyDevicePassword(
+        configPassword: String,
+        expectedSaltKey: String,
+        preSalt: ByteArray = WalletConstants.PRE_SALT.toByteArray(StandardCharsets.ISO_8859_1)
+    ): Boolean {
+        if (configPassword.isEmpty() || expectedSaltKey.isBlank()) return false
+        val derived = encryptKey(configPassword, preSalt)
+        return MessageDigest.isEqual(
+            derived.toByteArray(StandardCharsets.ISO_8859_1),
+            expectedSaltKey.toByteArray(StandardCharsets.ISO_8859_1)
+        )
+    }
+
+    /**
      * Encrypts [secret] using [memPassword] and device [salt], returning a Python Fernet token string.
      * Matches Python `encrypt(secret, mem_pswd, salt)`.
      */

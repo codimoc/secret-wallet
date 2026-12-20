@@ -1,8 +1,10 @@
 package uk.prismoid.secretwallet.crypto
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CryptUtilsTest {
@@ -83,5 +85,15 @@ class CryptUtilsTest {
         assertThrows(InvalidTokenException::class.java) {
             CryptUtils.decrypt(tampered, "RightPwd1!", salt)
         }
+    }
+
+    @Test
+    fun verifyDevicePasswordMatchesStoredSaltKey() {
+        val salt = CryptUtils.encryptKey("DeviceCfg9!")
+
+        assertTrue(CryptUtils.verifyDevicePassword("DeviceCfg9!", salt))
+        assertFalse(CryptUtils.verifyDevicePassword("WrongDevice9!", salt))
+        assertFalse(CryptUtils.verifyDevicePassword("", salt))
+        assertFalse(CryptUtils.verifyDevicePassword("DeviceCfg9!", ""))
     }
 }

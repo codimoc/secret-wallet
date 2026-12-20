@@ -15,10 +15,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import uk.prismoid.secretwallet.BuildConfig
 import uk.prismoid.secretwallet.model.AwsCredentials
 import uk.prismoid.secretwallet.model.StorageType
 import uk.prismoid.secretwallet.model.WalletConfig
@@ -57,11 +60,131 @@ import uk.prismoid.secretwallet.ui.components.ReconfPasswordDialog
 @Composable
 fun SettingsScreen(
     uiState: WalletUiState,
+    onUnlockWithDevicePassword: (String) -> Unit,
+    onClearUnlockError: () -> Unit,
     onSaveConfig: (WalletConfig) -> Unit,
     onTestAws: (WalletConfig, (Boolean, String) -> Unit) -> Unit,
     onReconfMemorable: (oldMem: String, newMem: String) -> Unit,
     onReconfDevice: (memPwd: String, newDevicePwd: String) -> Unit,
     onBack: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        if (uiState.config.isConfigured && !uiState.settingsUnlocked) {
+            SettingsLockedContent(
+                isVerifying = uiState.settingsAuthLoading,
+                errorMessage = uiState.settingsAuthError,
+                onUnlock = onUnlockWithDevicePassword,
+                onPasswordChanged = onClearUnlockError,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            )
+        } else {
+            SettingsUnlockedContent(
+                uiState = uiState,
+                onSaveConfig = onSaveConfig,
+                onTestAws = onTestAws,
+                onReconfMemorable = onReconfMemorable,
+                onReconfDevice = onReconfDevice,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsLockedContent(
+    isVerifying: Boolean,
+    errorMessage: String?,
+    onUnlock: (String) -> Unit,
+    onPasswordChanged: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var devicePassword by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp)
+                )
+                Text(
+                    text = "Device Password Required",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Enter your device configuration password to view or edit settings, AWS IAM keys, and AWS region.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PasswordTextField(
+                    value = devicePassword,
+                    onValueChange = {
+                        devicePassword = it
+                        if (errorMessage != null) onPasswordChanged()
+                    },
+                    label = "Device configuration password",
+                    isError = errorMessage != null,
+                    supportingText = errorMessage
+                )
+                Button(
+                    onClick = { onUnlock(devicePassword) },
+                    enabled = !isVerifying && devicePassword.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (isVerifying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Unlock Settings")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsUnlockedContent(
+    uiState: WalletUiState,
+    onSaveConfig: (WalletConfig) -> Unit,
+    onTestAws: (WalletConfig, (Boolean, String) -> Unit) -> Unit,
+    onReconfMemorable: (oldMem: String, newMem: String) -> Unit,
+    onReconfDevice: (memPwd: String, newDevicePwd: String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cfg = uiState.config
     var storageType by remember(cfg) { mutableStateOf(cfg.storageType) }
@@ -95,26 +218,12 @@ fun SettingsScreen(
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
             // Storage settings
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -310,13 +419,12 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Secret Wallet Android v${WalletConstants.APP_VERSION} • Compatible with secret-wallet-codimoc CLI",
+                text = "Secret Wallet Android v${BuildConfig.VERSION_NAME} • Compatible with secret-wallet-codimoc CLI",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(Modifier.height(16.dp))
-        }
     }
 
     if (showReconfMemDialog) {

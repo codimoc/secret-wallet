@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import uk.prismoid.secretwallet.ui.WalletViewModel
@@ -84,7 +85,14 @@ private object Routes {
 private fun SecretWalletApp(viewModel: WalletViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(currentBackStackEntry?.destination?.route) {
+        if (currentBackStackEntry?.destination?.route != Routes.SETTINGS && uiState.settingsUnlocked) {
+            viewModel.lockSettings()
+        }
+    }
 
     LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
         val message = uiState.errorMessage ?: uiState.statusMessage
@@ -146,7 +154,10 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
                             else viewModel.promptUnlockOnly()
                         },
                         onOpenBackup = { navController.navigate(Routes.BACKUP) },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                        onOpenSettings = {
+                            viewModel.lockSettings()
+                            navController.navigate(Routes.SETTINGS)
+                        }
                     )
                 }
 
@@ -232,6 +243,10 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         uiState = uiState,
+                        onUnlockWithDevicePassword = { pwd ->
+                            viewModel.unlockSettingsWithDevicePassword(pwd)
+                        },
+                        onClearUnlockError = { viewModel.clearSettingsAuthError() },
                         onSaveConfig = { cfg -> viewModel.updateSettings(cfg) },
                         onTestAws = { cfg, cb -> viewModel.testAwsConnection(cfg, cb) },
                         onReconfMemorable = { oldMem, newMem ->
@@ -240,7 +255,10 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
                         onReconfDevice = { memPwd, newDev ->
                             viewModel.reconfigureDevicePassword(memPwd, newDev) {}
                         },
-                        onBack = { navController.popBackStack() }
+                        onBack = {
+                            viewModel.lockSettings()
+                            navController.popBackStack()
+                        }
                     )
                 }
             }
