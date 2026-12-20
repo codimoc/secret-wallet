@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -112,10 +114,12 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
+        val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
+                .padding(bottomPadding)
+                .consumeWindowInsets(bottomPadding)
         ) {
             NavHost(navController = navController, startDestination = startDestination) {
                 composable(Routes.SETUP) {

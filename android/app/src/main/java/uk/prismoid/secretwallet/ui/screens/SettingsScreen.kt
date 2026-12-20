@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -80,15 +82,19 @@ fun SettingsScreen(
             )
         }
     ) { padding ->
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .consumeWindowInsets(padding)
+            .imePadding()
+
         if (uiState.config.isConfigured && !uiState.settingsUnlocked) {
             SettingsLockedContent(
                 isVerifying = uiState.settingsAuthLoading,
                 errorMessage = uiState.settingsAuthError,
                 onUnlock = onUnlockWithDevicePassword,
                 onPasswordChanged = onClearUnlockError,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+                modifier = contentModifier
             )
         } else {
             SettingsUnlockedContent(
@@ -97,9 +103,7 @@ fun SettingsScreen(
                 onTestAws = onTestAws,
                 onReconfMemorable = onReconfMemorable,
                 onReconfDevice = onReconfDevice,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+                modifier = contentModifier
             )
         }
     }
