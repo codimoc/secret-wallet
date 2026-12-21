@@ -1,13 +1,12 @@
 from datetime import datetime
+from os import listdir, path, remove, stat
+import json
+import re
+import sqlite3
 
 from ..constants import Secret, CONFIG_FOLDER
 from .table import Table
-from os import path, system
-from ..utils import is_posix
-import sqlite3
 from ..utils.cryptutils import encrypt, encrypt_info
-import json
-from pickle import NONE
 
 
 """
@@ -29,21 +28,75 @@ class LocalSqLiteTable(Table):
         return Table.get_table(self)
 
 
+    def _backup_dir(self) -> str:
+        return path.dirname(self.db_path)
+
+    def _list_backups(self, backup_name:str=None) -> list:
+        db_dir = self._backup_dir()
+        if not path.isdir(db_dir):
+            return []
+        db_abs = path.abspath(self.db_path)
+        pattern = None
+        if backup_name is not None:
+            pattern = re.compile(
+                rf"^{re.escape(backup_name)}(?:_\d{{8}}_\d{{6}}_\d{{6}}(?:_\d+)?)?\.sqlite$"
+            )
+        backups = []
+        for entry in listdir(db_dir):
+            if not entry.endswith('.sqlite'):
+                continue
+            full_path = path.join(db_dir, entry)
+            if not path.isfile(full_path) or path.abspath(full_path) == db_abs:
+                continue
+            if pattern is None or pattern.match(entry):
+                backups.append(full_path)
+        return backups
+
     def backup_table(self, backup_name:str):
-        backup_db_path = path.join(CONFIG_FOLDER,backup_name,'.sqlite')
-        if is_posix(): #on linux systems
-            system(f'cp {self.db_path} {backup_db_path}')
-        else: #windows
-            system(f'copy {self.db_path} {backup_db_path}')
+        if not path.exists(self.db_path):
+            raise FileNotFoundError(f"Database file not found: {self.db_path}")
+        db_dir = self._backup_dir()
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+        backup_db_path = path.join(db_dir, f'{backup_name}_{timestamp}.sqlite')
+        counter = 1
+        while path.exists(backup_db_path):
+            backup_db_path = path.join(db_dir, f'{backup_name}_{timestamp}_{counter}.sqlite')
+            counter += 1
+        src = None
+        dst = None
+        try:
+            src = sqlite3.connect(self.db_path)
+            dst = sqlite3.connect(backup_db_path)
+            src.backup(dst)
+        finally:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
         return backup_db_path
 
+    def restore_table(self, backup_name:str=None)->object:
+        "Restores the table from the most recent backup if available"
+        backups = self._list_backups(backup_name)
+        if not backups:
+            return None
+        latest_backup = max(backups, key=lambda p: (stat(p).st_mtime_ns, p))
+        src = None
+        dst = None
+        try:
+            src = sqlite3.connect(latest_backup)
+            dst = sqlite3.connect(self.db_path)
+            src.backup(dst)
+        finally:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
+        return latest_backup
 
     def cleanup_table_backups(self, backup_name:str):
-        backup_db_path = path.join(CONFIG_FOLDER,backup_name,'.sqlite')
-        if is_posix(): #on linux systems
-            system(f'rm {backup_db_path}')
-        else: #windows
-            system(f'del {backup_db_path}')
+        for backup_db_path in self._list_backups(backup_name):
+            remove(backup_db_path)
 
 
     def drop_table(self):

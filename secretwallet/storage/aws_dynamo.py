@@ -44,6 +44,44 @@ class AWSDynamoTable(Table):
         res = client.create_backup(TableName = self.table_name, BackupName = backup_name)
         return res['BackupDetails']['BackupArn']
 
+    def restore_table(self, backup_name:str=None)->object:
+        "Restores the table from the most recent backup if available"
+        session = boto3.session.Session(profile_name=self.profile_name)
+        client = session.client('dynamodb')
+
+        backups = []
+        kwargs = {'TableName': self.table_name}
+        while True:
+            res = client.list_backups(**kwargs)
+            backups.extend(res.get('BackupSummaries', []))
+            last_arn = res.get('LastEvaluatedBackupArn')
+            if not last_arn:
+                break
+            kwargs['ExclusiveStartBackupArn'] = last_arn
+
+        available_backups = [
+            bkp for bkp in backups
+            if bkp.get('BackupStatus') == 'AVAILABLE'
+            and (backup_name is None or bkp.get('BackupName') == backup_name)
+        ]
+        if not available_backups:
+            return None
+
+        latest_backup = max(available_backups, key=lambda bkp: bkp['BackupCreationDateTime'])
+        backup_arn = latest_backup['BackupArn']
+
+        dynamodb = session.resource('dynamodb')
+        if self.has_table():
+            dynamodb.Table(self.table_name).delete()
+            dynamodb.Table(self.table_name).wait_until_not_exists()
+
+        client.restore_table_from_backup(
+            TargetTableName=self.table_name,
+            BackupArn=backup_arn
+        )
+        dynamodb.Table(self.table_name).wait_until_exists()
+        return backup_arn
+
     def cleanup_table_backups(self, backup_name:str):
         session = boto3.session.Session(profile_name=self.profile_name)
         client = session.client('dynamodb')

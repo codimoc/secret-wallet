@@ -22,7 +22,7 @@ from secretwallet.utils.dbutils import has_secret, get_secret, insert_secret, in
                                        get_all_secrets, has_table, create_table
 from secretwallet.utils.logging import get_logger
 
-import pkg_resources as pkg
+from importlib.metadata import version as get_package_version
 import secretwallet.utils.ioutils as iou
 import secretwallet.utils.password_manager as pm
 
@@ -512,7 +512,7 @@ class Parser(object):
         self._parser.print_help()
 
     def version(self):
-        print("secret-wallet-codimoc version %s"%pkg.get_distribution('secret-wallet-codimoc').version)
+        print("secret-wallet-codimoc version %s" % get_package_version('secret-wallet-codimoc'))
 
     def shell(self):
         parser = argparse.ArgumentParser(
