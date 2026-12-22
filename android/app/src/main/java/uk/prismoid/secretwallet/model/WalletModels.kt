@@ -66,8 +66,6 @@ object WalletConstants {
     const val DEFAULT_SESSION_TIMEOUT = 60
     const val RECONF_SEPARATOR = "#-#"
     const val SQLITE_DB_NAME = "secretwallet.sqlite"
-    const val APP_VERSION = "0.6.4"
-
     const val PWD_MIN_LENGTH = 8
     const val PWD_MIN_UPPER = 1
     const val PWD_MIN_NUMBERS = 1

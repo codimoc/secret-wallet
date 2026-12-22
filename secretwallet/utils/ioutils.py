@@ -154,3 +154,11 @@ def display_all_secrets(secrets):
     "Return a text representation of all the secrets in a readable format"
     for secret in secrets:
         display_secret(secret)
+
+def display_backups(backups):
+    """Return a text representation of all the backups in a readable format"""
+    print("**********************************************************")
+    print("Backups:")
+    for backup in backups:
+        print(f" - {backup}")
+    print("**********************************************************")

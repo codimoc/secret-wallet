@@ -51,8 +51,16 @@ def _get_table()->Table:
     elif parameters.get_storage_type() == DB_LOCAL_SQLITE:
         return LocalSqLiteTable(parameters.get_table_name())
 
-def _backup_table(backup_name:str)->object:
+def backup_table(backup_name:str=None)->object:
+    if not backup_name:
+        backup_name = "backup"
     return _get_table().backup_table(backup_name)
+
+def restore_table(backup_name:str=None)->object:
+    return _get_table().restore_table(backup_name)
+
+def list_backups(name:str=None)->list:
+    return _get_table().list_backups(name)
 
 def _cleanup_table_backups(backup_name:str)->None:
     _get_table().cleanup_table_backups(backup_name)
@@ -358,7 +366,7 @@ def reconf_salt_key(secrets, old_mem, new_device_pwd, backup=False):
     i = 0
     arn = None
     if backup:
-        arn =_backup_table("backup")
+        arn = backup_table("backup")
     for s in secrets:
         i += 1
         domain = s.domain

@@ -266,12 +266,20 @@ parameters = Parameters()
 # a message class containing secret info
 secret_fields = ['domain','access','user_id','password','info', 'encrypted_info','info_key','info_value','timestamp']
 
+# a message class containing backup info
+backup_fields = ['name', 'id', 'created']
+
 #conditional compilation on python version >= 3.7
 if make_version_number() >= 3700:
     default_vals = [None]*len(secret_fields)
     Secret = namedtuple('Secret', secret_fields, defaults=default_vals) #this for versions >= 3.7
+    backup_defaults = [None]*len(backup_fields)
+    Backup = namedtuple('Backup', backup_fields, defaults=backup_defaults)
 else:           
     Secret = namedtuple('Secret', secret_fields) #this for versions < 3.7
     default_vals = (None,)*len(Secret._fields)
     Secret.__new__.__defaults__ = default_vals #this is required for version < 3.7
+    Backup = namedtuple('Backup', backup_fields)
+    backup_defaults = (None,)*len(Backup._fields)
+    Backup.__new__.__defaults__ = backup_defaults
     

@@ -19,10 +19,10 @@ from secretwallet.utils.cryptutils import encrypt_key
 from secretwallet.utils.dbutils import has_secret, get_secret, insert_secret, insert_encrypted_secret, list_secrets, \
                                        update_secret, update_secret_info_dictionary, delete_secret, delete_secrets, rename_secret, \
                                        reconf_memorable, reconf_salt_key, query_secrets_by_field, query_secrets_by_pattern, \
-                                       get_all_secrets, has_table, create_table
+                                       get_all_secrets, has_table, create_table, list_backups, backup_table, restore_table
 from secretwallet.utils.logging import get_logger
 
-import pkg_resources as pkg
+from importlib.metadata import version as get_package_version
 import secretwallet.utils.ioutils as iou
 import secretwallet.utils.password_manager as pm
 
@@ -50,6 +50,9 @@ The list of secretwallet commands are:
    dump            dump all secrets to a file in text format
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
+   blist           list all backups
+   backup          create a backup of the secrets table
+   restore         restore the secrets table from a backup
    ....
 
 For individual help type:
@@ -74,6 +77,9 @@ The list of secretwallet commands are:
    dump            dump all secrets to a file in text format
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
+   blist           list all backups
+   backup          create a backup of the secrets table
+   restore         restore the secrets table from a backup
    ....
 
 For individual help type:
@@ -90,7 +96,8 @@ class Parser(object):
                             action='store',
                             choices=['set','get','delete', 'rename', 'list', 'conf',
                                      'query','qget','reconf','help','session','client',
-                                     'version', 'shell', 'dump', 'save','load'],
+                                     'version', 'shell', 'dump', 'save','load', 'blist',
+                                     'backup', 'restore'],
                             help='Command to run')
         self._parser = parser
         args = parser.parse_args(sys.argv[1:2])
@@ -384,12 +391,13 @@ class Parser(object):
     def conf(self):
         """
            Configures some parameters for this application. It is possible to list all parameters with the -l option,
-           or to configure the timeout and lifetime (in seconds) or the log level.
+           or to configure the timeout and lifetime (in seconds), the log level, the storage type, or the table name.
            The timeout is the amount of time in seconds along which the memorable password is remembered without been re-asked.
            The lifetime determines the lifetime of the background process that manages the temporary storage of
            the memorable password. The value of the lifetime parameter should be bigger than the password timeout.
-           The logging level is one of debug, info, warning, critical, error or fatal. The srorage_type determines the
+           The logging level is one of debug, info, warning, critical, error or fatal. The storage_type determines the
            type of storage used: aws_dynamo for remote storage on AWS or local_sqlite for SQLite based local storage.
+           The table_name determines the name of the table used to store secrets.
         """
         parser = argparse.ArgumentParser(
             description=self.conf.__doc__,
@@ -419,7 +427,11 @@ class Parser(object):
         parser.add_argument('-st',
                             '--storage',
                             dest = 'storage',
-                            help='Storage type: aws_dynamo for remote storage on AWS, local_sqlite for local storage')        
+                            help='Storage type: aws_dynamo for remote storage on AWS, local_sqlite for local storage')
+        parser.add_argument('-tn',
+                            '--tablename',
+                            dest = 'tablename',
+                            help='Name of the table used to store secrets')
 
         args = iou.my_parse(parser,sys.argv[2:])
         if args is None:
@@ -444,7 +456,12 @@ class Parser(object):
                     if args.storage.lower() in ['aws_dynamo', 'local_sqlite']:
                         conf['storage_type'] = args.storage.lower()
                     else:
-                        iou.my_output(f"The passed storage_type {args.storage.lower()} is not valid")                        
+                        iou.my_output(f"The passed storage_type {args.storage.lower()} is not valid")
+                if args.tablename is not None:
+                    if args.tablename.strip():
+                        conf['table_name'] = args.tablename.strip()
+                    else:
+                        iou.my_output("The passed table_name is not valid")
                 set_configuration_data(conf)
         except Exception as e:
             iou.my_output(repr(e))
@@ -512,7 +529,7 @@ class Parser(object):
         self._parser.print_help()
 
     def version(self):
-        print("secret-wallet-codimoc version %s"%pkg.get_distribution('secret-wallet-codimoc').version)
+        print("secret-wallet-codimoc version %s" % get_package_version('secret-wallet-codimoc'))
 
     def shell(self):
         parser = argparse.ArgumentParser(
@@ -522,7 +539,7 @@ class Parser(object):
                             action='store',
                             choices=['set','get','delete', 'rename', 'list', 'conf',
                                      'query','qget','reconf','help','session','quit',
-                                     'version', 'dump', 'save'],
+                                     'version', 'dump', 'save', 'blist', 'backup', 'restore'],
                             help='Command to run inside the shell')
         iou.my_output('Starting a secret_wallet interactive shell. Type quit to quit, help for help')
         parameters.set_in_shell(True)
@@ -762,3 +779,81 @@ class Parser(object):
                             insert_encrypted_secret(domain, access, secret["uid"], secret["pwd"], secret["info"],timestamp=secret["timestamp"])
         except Exception as e:
             iou.my_output(repr(e))
+
+    def blist(self):
+        """
+        List all available backups on the remote store and filter by name if given.
+        The name is an optional parameter that filter a pattern for the backup name
+        """
+        parser = argparse.ArgumentParser(
+            description=self.blist.__doc__,
+            prog='secretwallet blist')
+        #optional arguments
+        parser.add_argument('-n',
+                            dest='name',
+                            default=None,
+                            required=False,
+                            help='The name of the backup. The starting token in the backup name')
+        args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
+        iou.my_output('Starting a secret wallet blist with parameters %s'%args)
+        try:
+            backups = list_backups(args.name)
+            iou.display_backups(backups)
+        except Exception as e:
+            iou.my_output(repr(e))
+
+    def backup(self):
+        """
+        Create a backup of the secrets table on the configured store.
+        The name is an optional parameter specifying the backup name (defaults to 'backup').
+        """
+        parser = argparse.ArgumentParser(
+            description=self.backup.__doc__,
+            prog='secretwallet backup')
+        #optional arguments
+        parser.add_argument('-n',
+                            '--name',
+                            dest='name',
+                            default='backup',
+                            required=False,
+                            help='The name of the backup (defaults to "backup")')
+        args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
+        iou.my_output('Starting a secret wallet backup with parameters %s'%args)
+        try:
+            backup_id = backup_table(args.name)
+            iou.my_output(f"Table backup created: {backup_id}")
+        except Exception as e:
+            iou.my_output(repr(e))
+
+    def restore(self):
+        """
+        Restore the secrets table from the most recent available backup, optionally filtered by name prefix.
+        If name is not given, the most recent backup overall is restored.
+        """
+        parser = argparse.ArgumentParser(
+            description=self.restore.__doc__,
+            prog='secretwallet restore')
+        #optional arguments
+        parser.add_argument('-n',
+                            '--name',
+                            dest='name',
+                            default=None,
+                            required=False,
+                            help='The name of the backup. The starting token in the backup name')
+        args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
+        iou.my_output('Starting a secret wallet restore with parameters %s'%args)
+        try:
+            restored = restore_table(args.name)
+            if restored is not None:
+                iou.my_output(f"Table restored from backup: {restored}")
+            else:
+                iou.my_output("No matching backup found to restore")
+        except Exception as e:
+            iou.my_output(repr(e))
+
