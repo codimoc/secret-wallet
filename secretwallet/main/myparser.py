@@ -386,12 +386,13 @@ class Parser(object):
     def conf(self):
         """
            Configures some parameters for this application. It is possible to list all parameters with the -l option,
-           or to configure the timeout and lifetime (in seconds) or the log level.
+           or to configure the timeout and lifetime (in seconds), the log level, the storage type, or the table name.
            The timeout is the amount of time in seconds along which the memorable password is remembered without been re-asked.
            The lifetime determines the lifetime of the background process that manages the temporary storage of
            the memorable password. The value of the lifetime parameter should be bigger than the password timeout.
-           The logging level is one of debug, info, warning, critical, error or fatal. The srorage_type determines the
+           The logging level is one of debug, info, warning, critical, error or fatal. The storage_type determines the
            type of storage used: aws_dynamo for remote storage on AWS or local_sqlite for SQLite based local storage.
+           The table_name determines the name of the table used to store secrets.
         """
         parser = argparse.ArgumentParser(
             description=self.conf.__doc__,
@@ -421,7 +422,11 @@ class Parser(object):
         parser.add_argument('-st',
                             '--storage',
                             dest = 'storage',
-                            help='Storage type: aws_dynamo for remote storage on AWS, local_sqlite for local storage')        
+                            help='Storage type: aws_dynamo for remote storage on AWS, local_sqlite for local storage')
+        parser.add_argument('-tn',
+                            '--tablename',
+                            dest = 'tablename',
+                            help='Name of the table used to store secrets')
 
         args = iou.my_parse(parser,sys.argv[2:])
         if args is None:
@@ -446,7 +451,12 @@ class Parser(object):
                     if args.storage.lower() in ['aws_dynamo', 'local_sqlite']:
                         conf['storage_type'] = args.storage.lower()
                     else:
-                        iou.my_output(f"The passed storage_type {args.storage.lower()} is not valid")                        
+                        iou.my_output(f"The passed storage_type {args.storage.lower()} is not valid")
+                if args.tablename is not None:
+                    if args.tablename.strip():
+                        conf['table_name'] = args.tablename.strip()
+                    else:
+                        iou.my_output("The passed table_name is not valid")
                 set_configuration_data(conf)
         except Exception as e:
             iou.my_output(repr(e))

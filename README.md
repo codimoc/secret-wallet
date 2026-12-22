@@ -205,12 +205,13 @@ This section describes the main commands of this application:
 *	**qget**: Searches for secrets containig a given subtext in their domain or access names. Once a list of secrets
 that match the given pattern is found, the secrets are tagged with a progressive number and the user can select the one to retrieve and display.
 *	**conf**: Configures some parameters for this application. It is possible to list all parameters with the -l option,
- or to configure the timeout and lifetime (in seconds) or the log level.
+ or to configure the timeout and lifetime (in seconds), the log level, the storage type, or the table name.
  The timeout is the amount of time in seconds along which the memorable password is remembered without been re-asked.
  The lifetime determines the lifetime of the background process that manages the temporary storage of
  the memorable password. The value of the lifetime parameter should be bigger than the password timeout.
- The logging level is one of debug, info, warning, critical, error or fatal. The srorage_type determines the
+ The logging level is one of debug, info, warning, critical, error or fatal. The storage_type determines the
  type of storage used: aws_dynamo for remote storage on AWS or local_sqlite for SQLite based local storage.
+ The table_name determines the name of the table used to store secrets and can be changed with the -tn (or --tablename) option.
 *	**reconf**: Reconfigures either the memorable or the device password. All secrets will be re-encryted with the changed password. It is not possible to change both passwords at the same time. Depending on the size of the wallet, this operation might take some time. A backup of the old table is also performed.
 *	**help**: Display the main help.
 *	**version**: Returns the release version number.
@@ -303,9 +304,13 @@ where the values are in seconds, *i.e.* timeout of 30 seconds and a lifetime of 
 
 It is also possible to change the verbosity of information logged int the  _secretwallet.log_  file located in the  _.secretwallet_  home directory, by passing a logging level with the  _-ll_  option.
 
-Finally this configuration function can be used to change the storage type, for example selecting a local storage by typing:
+In addition, this configuration function can be used to change the storage type, for example selecting a local storage by typing:
 
-        secret_wallet conf -st local_sqlite    
+        secret_wallet conf -st local_sqlite
+
+Finally, the table name used to store secrets can be updated in the configuration file with the _-tn_ (or _--tablename_) option, for example:
+
+        secret_wallet conf -tn my_secrets_table
 
 ## <a id="reconfiguration"></a>Reconfiguration
 The reconfiguration process allows the re-encryption of all existing secrets when the device password or the memorable password are changed. In this scenario all secrets need to be retrieved, decrypted and re-encrypted with the new key(s). This can be done with the **reconf** command, with optional parameters set to *-d* for a change of device password, and to *-m* for a change of memorable password.
