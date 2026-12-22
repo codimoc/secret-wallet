@@ -57,6 +57,9 @@ def _backup_table(backup_name:str)->object:
 def _restore_table(backup_name:str=None)->object:
     return _get_table().restore_table(backup_name)
 
+def list_backups(name:str=None)->list:
+    return _get_table().list_backups(name)
+
 def _cleanup_table_backups(backup_name:str)->None:
     _get_table().cleanup_table_backups(backup_name)
 

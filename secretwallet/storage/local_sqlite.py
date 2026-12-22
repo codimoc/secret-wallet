@@ -1,10 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from os import listdir, path, remove, stat
 import json
 import re
 import sqlite3
 
-from ..constants import Secret, CONFIG_FOLDER
+from ..constants import Backup, Secret, CONFIG_FOLDER
 from .table import Table
 from ..utils.cryptutils import encrypt, encrypt_info
 
@@ -52,6 +52,27 @@ class LocalSqLiteTable(Table):
                 backups.append(full_path)
         return backups
 
+    def list_backups(self, name:str=None) -> list:
+        "Returns a list of Backup objects whose names start with name, or all backups if name is None"
+        db_dir = self._backup_dir()
+        if not path.isdir(db_dir):
+            return []
+        db_abs = path.abspath(self.db_path)
+        backups = []
+        for entry in listdir(db_dir):
+            if not entry.endswith('.sqlite'):
+                continue
+            full_path = path.join(db_dir, entry)
+            if not path.isfile(full_path) or path.abspath(full_path) == db_abs:
+                continue
+            backup_name = entry[:-len('.sqlite')]
+            if name is None or backup_name.startswith(name):
+                mtime_ns = stat(full_path).st_mtime_ns
+                created = datetime.fromtimestamp(mtime_ns / 1_000_000_000, tz=timezone.utc)
+                backups.append((mtime_ns, full_path, Backup(name=backup_name, id=full_path, created=created)))
+        backups.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in backups]
+
     def backup_table(self, backup_name:str):
         if not path.exists(self.db_path):
             raise FileNotFoundError(f"Database file not found: {self.db_path}")
@@ -77,10 +98,10 @@ class LocalSqLiteTable(Table):
 
     def restore_table(self, backup_name:str=None)->object:
         "Restores the table from the most recent backup if available"
-        backups = self._list_backups(backup_name)
+        backups = self.list_backups(backup_name)
         if not backups:
             return None
-        latest_backup = max(backups, key=lambda p: (stat(p).st_mtime_ns, p))
+        latest_backup = backups[0].id
         src = None
         dst = None
         try:

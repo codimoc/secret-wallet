@@ -19,7 +19,7 @@ from secretwallet.utils.cryptutils import encrypt_key
 from secretwallet.utils.dbutils import has_secret, get_secret, insert_secret, insert_encrypted_secret, list_secrets, \
                                        update_secret, update_secret_info_dictionary, delete_secret, delete_secrets, rename_secret, \
                                        reconf_memorable, reconf_salt_key, query_secrets_by_field, query_secrets_by_pattern, \
-                                       get_all_secrets, has_table, create_table
+                                       get_all_secrets, has_table, create_table, list_backups
 from secretwallet.utils.logging import get_logger
 
 from importlib.metadata import version as get_package_version
@@ -50,6 +50,7 @@ The list of secretwallet commands are:
    dump            dump all secrets to a file in text format
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
+   blist           list all backups
    ....
 
 For individual help type:
@@ -74,6 +75,7 @@ The list of secretwallet commands are:
    dump            dump all secrets to a file in text format
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
+   blist           list all backups
    ....
 
 For individual help type:
@@ -90,7 +92,7 @@ class Parser(object):
                             action='store',
                             choices=['set','get','delete', 'rename', 'list', 'conf',
                                      'query','qget','reconf','help','session','client',
-                                     'version', 'shell', 'dump', 'save','load'],
+                                     'version', 'shell', 'dump', 'save','load', 'blist'],
                             help='Command to run')
         self._parser = parser
         args = parser.parse_args(sys.argv[1:2])
@@ -762,3 +764,26 @@ class Parser(object):
                             insert_encrypted_secret(domain, access, secret["uid"], secret["pwd"], secret["info"],timestamp=secret["timestamp"])
         except Exception as e:
             iou.my_output(repr(e))
+
+    def blist(self):
+        """
+        List all available backups on the remote store and filter by name if given.
+        The name is an optional parameter that filter a pattern for the backup name
+        """
+        parser = argparse.ArgumentParser(
+            description=self.blist.__doc__,
+            prog='secretwallet blist')
+        #optional arguments
+        parser.add_argument('-n',
+                            dest='name',
+                            default=None,
+                            required=False,
+                            help='The name of the backup. The starting token in the backup name')
+        args = iou.my_parse(parser,sys.argv[2:])
+        iou.my_output('Starting a secret wallet blist with parameters %s'%args)
+        try:
+            backups = list_backups(args.name)
+            iou.display_backups(backups)
+        except Exception as e:
+            iou.my_output(repr(e))
+

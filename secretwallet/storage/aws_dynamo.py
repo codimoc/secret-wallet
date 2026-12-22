@@ -3,7 +3,7 @@ from datetime import datetime
 import boto3
 from boto3.dynamodb.conditions import Key
 
-from ..constants import Secret
+from ..constants import Backup, Secret
 from ..utils.cryptutils import encrypt, encrypt_info
 from .table import Table
 
@@ -44,11 +44,7 @@ class AWSDynamoTable(Table):
         res = client.create_backup(TableName = self.table_name, BackupName = backup_name)
         return res['BackupDetails']['BackupArn']
 
-    def restore_table(self, backup_name:str=None)->object:
-        "Restores the table from the most recent backup if available"
-        session = boto3.session.Session(profile_name=self.profile_name)
-        client = session.client('dynamodb')
-
+    def _fetch_all_backups(self, client) -> list:
         backups = []
         kwargs = {'TableName': self.table_name}
         while True:
@@ -58,11 +54,41 @@ class AWSDynamoTable(Table):
             if not last_arn:
                 break
             kwargs['ExclusiveStartBackupArn'] = last_arn
+        return backups
+
+    def list_backups(self, name:str=None) -> list:
+        "Returns a list of available Backup objects whose names start with name, or all available backups if name is None"
+        session = boto3.session.Session(profile_name=self.profile_name)
+        client = session.client('dynamodb')
+        backups = self._fetch_all_backups(client)
+
+        result = [
+            Backup(
+                name=bkp.get('BackupName'),
+                id=bkp.get('BackupArn'),
+                created=bkp.get('BackupCreationDateTime'),
+            )
+            for bkp in backups
+            if bkp.get('BackupStatus') == 'AVAILABLE'
+            and (name is None or (bkp.get('BackupName') or '').startswith(name))
+        ]
+        result.sort(
+            key=lambda b: (1, b.created.timestamp()) if b.created is not None else (0, 0.0),
+            reverse=True,
+        )
+        return result
+
+    def restore_table(self, backup_name:str=None)->object:
+        "Restores the table from the most recent backup if available"
+        session = boto3.session.Session(profile_name=self.profile_name)
+        client = session.client('dynamodb')
+
+        backups = self._fetch_all_backups(client)
 
         available_backups = [
             bkp for bkp in backups
             if bkp.get('BackupStatus') == 'AVAILABLE'
-            and (backup_name is None or bkp.get('BackupName') == backup_name)
+            and (backup_name is None or (bkp.get('BackupName') or '').startswith(backup_name))
         ]
         if not available_backups:
             return None

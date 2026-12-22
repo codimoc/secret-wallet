@@ -15,8 +15,13 @@ class Table(ABC):
     
     @abstractmethod
     def restore_table(self, backup_name:str=None)->object:
-        "Restores the table from the most recent backup if available and returns an identifier of the backup"
+        "Restores the table from the most recent backup whose name starts with backup_name (or any backup if None) and returns an identifier of the backup"
         return None
+
+    @abstractmethod
+    def list_backups(self, name:str=None)->list:
+        "Returns a list of Backup objects whose names start with name, or all backups if name is None"
+        return []
     
     @abstractmethod
     def cleanup_table_backups(self, backup_name:str)->None:
