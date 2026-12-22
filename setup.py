@@ -16,7 +16,7 @@ class PyTest(TestCommand):
     #This set the initial/default value of the class variable (self.test_args)
     def finalize_options(self):
         TestCommand.finalize_options(self)
-        self.test_args = [] 
+        self.test_args = []
         self.test_suite = True
 
     def run_tests(self):
@@ -24,15 +24,15 @@ class PyTest(TestCommand):
         #pass a space separated string of tokens: >>python3 setup.py test -a '-k save'
         #where -a or --pytest-args is the command option
         import pytest
-        args = [] 
+        args = []
         if type(self.pytest_args)==str:
             args = self.pytest_args.split(' ') #convert to list
         else:
             args = self.pytest_args
         errno = pytest.main(args)
         sys.exit(errno)
-        
-        
+
+
 
 with open("README.md", "r") as fh:
     long_description = fh.read()
@@ -57,7 +57,6 @@ setuptools.setup(
                         'cryptography',
                         'password_strength',
                         'python-daemon',
-                        'docutils<0.16',
                         'pyreadline'],
     entry_points={
         'console_scripts': [
