@@ -42,6 +42,7 @@ Data can be encrypted on a hard drive, but the disk can fail, the phone can be s
 *  [the secret wallet session](#session)
 *  [customization of parameters](#customization)
 *  [reconfiguration](#reconfiguration)
+*  [backup and restore](#backup_restore)
 *  [shell and Windows usage](#shell)
 *  [work in progress](#work)
 *  [help needed](#help)
@@ -221,6 +222,9 @@ that match the given pattern is found, the secrets are tagged with a progressive
 *   **dump**: This command is used to dump a full text representation of the entire secret wallet. This full dump goes directly to the screen terminal or to a chosen file path, if the  _-f_  option is used. Clearly it is up to the user to secure or delete this file, since it contains all the un-encrypted secrets.
 *   **save**: This command is used to save a full representation of the entire secret wallet into  _json_  format. This can be used as a backup for later restoration of the wallet if required. Again this information can be sent directly to the screen terminal or to a file with the  _-f_  option. By default the information is returned or saved in encrypted format, _i.e._ with the values encrypted and the keys unencrypted. This can be changed with the  _-d_  option, forcing the output to be decrypted. This requires the memorable password for decryption.
 *   **load**: This command is used to restore the entire secret wallet from a backup file, stored in  _json_  format. It requires the  _-f_  option to specify the location of this  _json_  file. The command will not overwrite secrets which are already present in the secret store, and only what is missing is reloaded. In this way a full reload will not change the timestamps of existing secrets. Notice that the  _-d_  option is needed when the backup json file is in a decrypted format, so that encryption can happen when inserting in the DB table.
+*   **blist**: Lists all available table backups on the configured storage (AWS DynamoDB or local SQLite), ordered from most recent to oldest. An optional _-n_ parameter can be passed to filter backups whose names start with that string token. If omitted, all available backups are listed.
+*   **backup**: Creates a backup of the secrets table on the configured storage (an on-demand DynamoDB backup on AWS, or a timestamped `.sqlite` backup file for local SQLite) and prints the created backup identifier. An optional _-n_ (or _--name_) parameter specifies the backup name (defaults to `backup`).
+*   **restore**: Restores the secrets table from the most recent available backup on the configured storage. An optional _-n_ (or _--name_) parameter filters candidate backups to those whose names start with that string token; if omitted, the most recent backup overall is restored. On AWS DynamoDB, the existing table is deleted before restoring from the backup; on local SQLite, the backup database replaces the current SQLite file.
 
 
 ## <a id="usage"></a>Usage
@@ -316,6 +320,24 @@ Finally, the table name used to store secrets can be updated in the configuratio
 The reconfiguration process allows the re-encryption of all existing secrets when the device password or the memorable password are changed. In this scenario all secrets need to be retrieved, decrypted and re-encrypted with the new key(s). This can be done with the **reconf** command, with optional parameters set to *-d* for a change of device password, and to *-m* for a change of memorable password.
 
 When this action is performed, a backup copy of the table containing the secrets is stored on the cloud. This can be used to restore the state of the table later on, if a roll-back is required.
+
+## <a id="backup_restore"></a>Backup and restore
+In addition to JSON export/import (`save` and `load`), the **secret wallet** supports native table-level backups and restores on both AWS DynamoDB and local SQLite storage using the **backup**, **blist**, and **restore** commands:
+
+*   Create a backup with the default name (`backup`) or a custom name using _-n_ / _--name_:
+
+        secret_wallet backup
+        secret_wallet backup -n nightly
+
+*   List all available backups, or filter by a backup name prefix using _-n_:
+
+        secret_wallet blist
+        secret_wallet blist -n night
+
+*   Restore the table from the most recent backup overall, or from the most recent backup whose name starts with a given prefix using _-n_ / _--name_:
+
+        secret_wallet restore
+        secret_wallet restore -n night
 
 ## <a id="shell"></a>The Shell and Windows usage
 It is possible to run the  _secret_wallet_  inside its own shell by either calling the shell sub-command or by invoking directly the shell start-up script as below:

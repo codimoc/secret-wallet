@@ -19,7 +19,7 @@ from secretwallet.utils.cryptutils import encrypt_key
 from secretwallet.utils.dbutils import has_secret, get_secret, insert_secret, insert_encrypted_secret, list_secrets, \
                                        update_secret, update_secret_info_dictionary, delete_secret, delete_secrets, rename_secret, \
                                        reconf_memorable, reconf_salt_key, query_secrets_by_field, query_secrets_by_pattern, \
-                                       get_all_secrets, has_table, create_table, list_backups
+                                       get_all_secrets, has_table, create_table, list_backups, backup_table, restore_table
 from secretwallet.utils.logging import get_logger
 
 from importlib.metadata import version as get_package_version
@@ -51,6 +51,8 @@ The list of secretwallet commands are:
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
    blist           list all backups
+   backup          create a backup of the secrets table
+   restore         restore the secrets table from a backup
    ....
 
 For individual help type:
@@ -76,6 +78,8 @@ The list of secretwallet commands are:
    save            save all secrets to a json file for backup and safe keeping (to be re-loaded)
    load            reload all secrets from a json file (backup and restore)
    blist           list all backups
+   backup          create a backup of the secrets table
+   restore         restore the secrets table from a backup
    ....
 
 For individual help type:
@@ -92,7 +96,8 @@ class Parser(object):
                             action='store',
                             choices=['set','get','delete', 'rename', 'list', 'conf',
                                      'query','qget','reconf','help','session','client',
-                                     'version', 'shell', 'dump', 'save','load', 'blist'],
+                                     'version', 'shell', 'dump', 'save','load', 'blist',
+                                     'backup', 'restore'],
                             help='Command to run')
         self._parser = parser
         args = parser.parse_args(sys.argv[1:2])
@@ -534,7 +539,7 @@ class Parser(object):
                             action='store',
                             choices=['set','get','delete', 'rename', 'list', 'conf',
                                      'query','qget','reconf','help','session','quit',
-                                     'version', 'dump', 'save'],
+                                     'version', 'dump', 'save', 'blist', 'backup', 'restore'],
                             help='Command to run inside the shell')
         iou.my_output('Starting a secret_wallet interactive shell. Type quit to quit, help for help')
         parameters.set_in_shell(True)
@@ -790,10 +795,65 @@ class Parser(object):
                             required=False,
                             help='The name of the backup. The starting token in the backup name')
         args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
         iou.my_output('Starting a secret wallet blist with parameters %s'%args)
         try:
             backups = list_backups(args.name)
             iou.display_backups(backups)
+        except Exception as e:
+            iou.my_output(repr(e))
+
+    def backup(self):
+        """
+        Create a backup of the secrets table on the configured store.
+        The name is an optional parameter specifying the backup name (defaults to 'backup').
+        """
+        parser = argparse.ArgumentParser(
+            description=self.backup.__doc__,
+            prog='secretwallet backup')
+        #optional arguments
+        parser.add_argument('-n',
+                            '--name',
+                            dest='name',
+                            default='backup',
+                            required=False,
+                            help='The name of the backup (defaults to "backup")')
+        args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
+        iou.my_output('Starting a secret wallet backup with parameters %s'%args)
+        try:
+            backup_id = backup_table(args.name)
+            iou.my_output(f"Table backup created: {backup_id}")
+        except Exception as e:
+            iou.my_output(repr(e))
+
+    def restore(self):
+        """
+        Restore the secrets table from the most recent available backup, optionally filtered by name prefix.
+        If name is not given, the most recent backup overall is restored.
+        """
+        parser = argparse.ArgumentParser(
+            description=self.restore.__doc__,
+            prog='secretwallet restore')
+        #optional arguments
+        parser.add_argument('-n',
+                            '--name',
+                            dest='name',
+                            default=None,
+                            required=False,
+                            help='The name of the backup. The starting token in the backup name')
+        args = iou.my_parse(parser,sys.argv[2:])
+        if args is None:
+            return
+        iou.my_output('Starting a secret wallet restore with parameters %s'%args)
+        try:
+            restored = restore_table(args.name)
+            if restored is not None:
+                iou.my_output(f"Table restored from backup: {restored}")
+            else:
+                iou.my_output("No matching backup found to restore")
         except Exception as e:
             iou.my_output(repr(e))
 
