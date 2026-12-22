@@ -8,8 +8,13 @@ import org.json.JSONObject
 import uk.prismoid.secretwallet.crypto.CryptUtils
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
+import uk.prismoid.secretwallet.model.TableBackup
 import uk.prismoid.secretwallet.model.WalletConstants
 import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Local SQLite storage matching secretwallet/storage/local_sqlite.py schema and JSON info format.
@@ -62,24 +67,34 @@ class LocalSqliteTable(
         db.execSQL("DROP TABLE IF EXISTS ${quotedTable()};")
     }
 
+    private fun dbFile(): File = context.getDatabasePath(WalletConstants.SQLITE_DB_NAME)
+
+    private fun backupDir(): File = File(context.filesDir, BACKUPS_DIR_NAME)
+
     override fun backupTable(backupName: String): String {
-        val dbFile = context.getDatabasePath(WalletConstants.SQLITE_DB_NAME)
-        val backupDir = File(context.filesDir, "backups").apply { mkdirs() }
-        val safeName = backupName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val destFile = File(backupDir, "$safeName.sqlite")
-        if (dbFile.exists()) {
-            dbFile.copyTo(destFile, overwrite = true)
-        }
-        return destFile.absolutePath
+        val db = dbFile()
+        dbHelper.close()
+        return backupDatabaseFile(db, backupDir(), backupName)
+    }
+
+    override fun listBackups(name: String?): List<TableBackup> {
+        return listBackupFiles(dbFile(), backupDir(), name)
+    }
+
+    override fun restoreTable(backupName: String?): String? {
+        val latest = listBackups(backupName).firstOrNull() ?: return null
+        return restoreTableById(latest.id)
+    }
+
+    override fun restoreTableById(backupId: String): String? {
+        val backupFile = File(backupId)
+        if (!backupFile.isFile) return null
+        dbHelper.close()
+        return restoreDatabaseFile(backupFile, dbFile())
     }
 
     override fun cleanupTableBackups(backupName: String) {
-        val backupDir = File(context.filesDir, "backups")
-        val safeName = backupName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val destFile = File(backupDir, "$safeName.sqlite")
-        if (destFile.exists()) {
-            destFile.delete()
-        }
+        cleanupBackupFiles(dbFile(), backupDir(), backupName)
     }
 
     override fun insertRecord(
@@ -212,6 +227,118 @@ class LocalSqliteTable(
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             // No schema migrations yet.
+        }
+    }
+
+    companion object {
+        private const val BACKUPS_DIR_NAME = "backups"
+        private const val SQLITE_SUFFIX = ".sqlite"
+        private val BACKUP_TS_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSSSSS")
+
+        private fun sanitizeBackupName(backupName: String): String {
+            return backupName.trim().ifEmpty { "backup" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        }
+
+        internal fun backupDatabaseFile(
+            dbFile: File,
+            backupDir: File,
+            backupName: String = "backup",
+            now: LocalDateTime = LocalDateTime.now()
+        ): String {
+            if (!dbFile.exists()) {
+                throw FileNotFoundException("Database file not found: ${dbFile.absolutePath}")
+            }
+            backupDir.mkdirs()
+            val safeName = sanitizeBackupName(backupName)
+            val timestamp = now.format(BACKUP_TS_FORMAT)
+            var destFile = File(backupDir, "${safeName}_${timestamp}$SQLITE_SUFFIX")
+            var counter = 1
+            while (destFile.exists()) {
+                destFile = File(backupDir, "${safeName}_${timestamp}_${counter}$SQLITE_SUFFIX")
+                counter++
+            }
+            dbFile.copyTo(destFile, overwrite = false)
+            return destFile.absolutePath
+        }
+
+        internal fun listBackupFiles(
+            dbFile: File,
+            backupDir: File,
+            namePrefix: String? = null
+        ): List<TableBackup> {
+            if (!backupDir.isDirectory) return emptyList()
+            val dbCanonical = runCatching { dbFile.canonicalFile }.getOrElse { dbFile.absoluteFile }
+            val entries = backupDir.listFiles() ?: return emptyList()
+
+            data class SortableBackup(
+                val mtimeNanos: Long,
+                val path: String,
+                val backup: TableBackup
+            )
+
+            val matched = mutableListOf<SortableBackup>()
+            for (file in entries) {
+                if (!file.isFile || !file.name.endsWith(SQLITE_SUFFIX)) continue
+                val fileCanonical = runCatching { file.canonicalFile }.getOrElse { file.absoluteFile }
+                if (fileCanonical == dbCanonical) continue
+
+                val baseName = file.name.removeSuffix(SQLITE_SUFFIX)
+                if (namePrefix.isNullOrEmpty() || baseName.startsWith(namePrefix)) {
+                    val lastModified = runCatching { Files.getLastModifiedTime(file.toPath()) }.getOrNull()
+                    val mtimeNanos = lastModified?.to(java.util.concurrent.TimeUnit.NANOSECONDS)
+                        ?: (file.lastModified() * 1_000_000L)
+                    val createdMillis = lastModified?.toMillis() ?: file.lastModified()
+                    matched += SortableBackup(
+                        mtimeNanos = mtimeNanos,
+                        path = file.absolutePath,
+                        backup = TableBackup(
+                            name = baseName,
+                            id = file.absolutePath,
+                            createdEpochMillis = createdMillis
+                        )
+                    )
+                }
+            }
+            matched.sortWith(
+                compareByDescending<SortableBackup> { it.mtimeNanos }
+                    .thenByDescending { it.path }
+            )
+            return matched.map { it.backup }
+        }
+
+        internal fun restoreDatabaseFile(backupFile: File, dbFile: File): String {
+            if (!backupFile.isFile) {
+                throw FileNotFoundException("Backup file not found: ${backupFile.absolutePath}")
+            }
+            dbFile.parentFile?.mkdirs()
+            // Remove SQLite sidecar journal/WAL files so stale transactions are not replayed
+            listOf("-wal", "-shm", "-journal").forEach { suffix ->
+                val sidecar = File("${dbFile.absolutePath}$suffix")
+                if (sidecar.exists()) sidecar.delete()
+            }
+            backupFile.copyTo(dbFile, overwrite = true)
+            return backupFile.absolutePath
+        }
+
+        internal fun cleanupBackupFiles(
+            dbFile: File,
+            backupDir: File,
+            backupName: String
+        ) {
+            if (!backupDir.isDirectory) return
+            val dbCanonical = runCatching { dbFile.canonicalFile }.getOrElse { dbFile.absoluteFile }
+            val safeName = sanitizeBackupName(backupName)
+            val pattern = Regex("^${Regex.escape(safeName)}(?:_\\d{8}_\\d{6}_\\d{6}(?:_\\d+)?)?\\.sqlite$")
+            val entries = backupDir.listFiles() ?: return
+            for (file in entries) {
+                if (!file.isFile) continue
+                val fileCanonical = runCatching { file.canonicalFile }.getOrElse { file.absoluteFile }
+                if (fileCanonical == dbCanonical) continue
+                if (pattern.matches(file.name)) {
+                    file.delete()
+                }
+            }
         }
     }
 }
