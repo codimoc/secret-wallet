@@ -24,6 +24,15 @@ data class SecretKey(
     }
 }
 
+/**
+ * Matches secretwallet.constants.Backup returned by Table.list_backups().
+ */
+data class TableBackup(
+    val name: String,
+    val id: String,
+    val createdEpochMillis: Long? = null
+)
+
 enum class StorageType(val wireValue: String, val displayName: String) {
     LOCAL_SQLITE("local_sqlite", "Local SQLite"),
     AWS_DYNAMO("aws_dynamo", "AWS DynamoDB");

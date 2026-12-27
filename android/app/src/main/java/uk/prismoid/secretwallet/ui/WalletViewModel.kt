@@ -20,6 +20,7 @@ import uk.prismoid.secretwallet.data.WalletRepository
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
 import uk.prismoid.secretwallet.model.StorageType
+import uk.prismoid.secretwallet.model.TableBackup
 import uk.prismoid.secretwallet.model.WalletConfig
 import uk.prismoid.secretwallet.session.SessionManager
 import uk.prismoid.secretwallet.storage.AwsDynamoTable
@@ -48,7 +49,9 @@ data class WalletUiState(
     val reconfProgress: WalletRepository.ReconfProgress? = null,
     val settingsUnlocked: Boolean = false,
     val settingsAuthLoading: Boolean = false,
-    val settingsAuthError: String? = null
+    val settingsAuthError: String? = null,
+    val tableBackups: List<TableBackup> = emptyList(),
+    val isBackupsLoading: Boolean = false
 )
 
 class WalletViewModel(application: Application) : AndroidViewModel(application) {
@@ -640,13 +643,136 @@ class WalletViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun loadTableBackups(nameFilter: String? = null) {
+        if (!configStore.getConfig().isConfigured) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupsLoading = true, errorMessage = null) }
+            try {
+                val backups = repository.listBackups(nameFilter)
+                _uiState.update {
+                    it.copy(tableBackups = backups, isBackupsLoading = false)
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBackupsLoading = false,
+                        errorMessage = "Failed to list backups: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun createTableBackup(backupName: String? = null, activeFilter: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val backupId = repository.backupTable(backupName)
+                val refreshedBackups = runCatching { repository.listBackups(activeFilter) }
+                    .getOrDefault(_uiState.value.tableBackups)
+                val label = backupName?.trim().takeUnless { it.isNullOrEmpty() } ?: "backup"
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        tableBackups = refreshedBackups,
+                        statusMessage = if (backupId != null) {
+                            "Table backup '$label' created"
+                        } else {
+                            "Table backup created"
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Backup failed: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun restoreLatestTableBackup(nameFilter: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val restoredId = repository.restoreTable(nameFilter)
+                if (restoredId == null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "No matching backup found to restore"
+                        )
+                    }
+                    return@launch
+                }
+                val refreshedSecrets = repository.listSecrets(null)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        secrets = refreshedSecrets,
+                        selectedSecret = null,
+                        statusMessage = "Table restored from latest matching backup"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Restore failed: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun restoreTableBackup(backup: TableBackup) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val restoredId = repository.restoreTableById(backup.id)
+                if (restoredId == null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Backup '${backup.name}' could not be found"
+                        )
+                    }
+                    return@launch
+                }
+                val refreshedSecrets = repository.listSecrets(null)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        secrets = refreshedSecrets,
+                        selectedSecret = null,
+                        statusMessage = "Table restored from '${backup.name}'"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Restore failed: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
     fun updateSettings(newConfig: WalletConfig) {
         viewModelScope.launch {
             val storageChanged = newConfig.storageType != configStore.getConfig().storageType ||
                 newConfig.tableName != configStore.getConfig().tableName ||
                 newConfig.awsCredentials != configStore.getConfig().awsCredentials
             configStore.saveConfig(newConfig)
-            _uiState.update { it.copy(statusMessage = "Settings saved") }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Settings saved",
+                    tableBackups = if (storageChanged) emptyList() else it.tableBackups
+                )
+            }
             if (storageChanged) {
                 refreshSecrets()
             }

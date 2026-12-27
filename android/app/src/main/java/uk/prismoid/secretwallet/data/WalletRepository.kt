@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import uk.prismoid.secretwallet.crypto.CryptUtils
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
+import uk.prismoid.secretwallet.model.TableBackup
 import uk.prismoid.secretwallet.model.WalletConfig
 import uk.prismoid.secretwallet.model.WalletConstants
 import uk.prismoid.secretwallet.storage.SecretTable
@@ -189,6 +190,41 @@ class WalletRepository(
     }
 
     /**
+     * Creates a native table backup on the configured storage (mirrors `secret_wallet backup`).
+     * Defaults to backup name "backup" when [backupName] is null or blank.
+     */
+    suspend fun backupTable(backupName: String? = null): String? = withContext(Dispatchers.IO) {
+        val effectiveName = backupName?.trim().takeUnless { it.isNullOrEmpty() } ?: "backup"
+        currentTable().backupTable(effectiveName)
+    }
+
+    /**
+     * Lists available table backups newest-first, optionally filtered by [namePrefix]
+     * (mirrors `secret_wallet blist`).
+     */
+    suspend fun listBackups(namePrefix: String? = null): List<TableBackup> =
+        withContext(Dispatchers.IO) {
+            val filter = namePrefix?.trim()?.takeIf { it.isNotEmpty() }
+            currentTable().listBackups(filter)
+        }
+
+    /**
+     * Restores the table from the most recent backup matching [backupName] prefix, or the
+     * most recent backup overall if null/blank (mirrors `secret_wallet restore`).
+     */
+    suspend fun restoreTable(backupName: String? = null): String? = withContext(Dispatchers.IO) {
+        val filter = backupName?.trim()?.takeIf { it.isNotEmpty() }
+        currentTable().restoreTable(filter)
+    }
+
+    /**
+     * Restores the table from a specific backup identifier (ARN on AWS, file path on SQLite).
+     */
+    suspend fun restoreTableById(backupId: String): String? = withContext(Dispatchers.IO) {
+        currentTable().restoreTableById(backupId)
+    }
+
+    /**
      * Re-encrypts all secrets with a new memorable password (mirrors `reconf -m`).
      */
     suspend fun reconfMemorablePassword(
@@ -199,7 +235,7 @@ class WalletRepository(
         val table = currentTable()
         val salt = currentSalt()
         val keys = table.queryRecords(null)
-        val backupId = runCatching { table.backupTable("backup_${System.currentTimeMillis()}") }.getOrNull()
+        val backupId = runCatching { table.backupTable("backup") }.getOrNull()
         val failed = mutableListOf<String>()
         var succeeded = 0
 
@@ -241,7 +277,7 @@ class WalletRepository(
         val oldSalt = currentSalt()
         val newSalt = CryptUtils.encryptKey(newDevicePassword)
         val keys = table.queryRecords(null)
-        val backupId = runCatching { table.backupTable("backup_${System.currentTimeMillis()}") }.getOrNull()
+        val backupId = runCatching { table.backupTable("backup") }.getOrNull()
         val failed = mutableListOf<String>()
         var succeeded = 0
 

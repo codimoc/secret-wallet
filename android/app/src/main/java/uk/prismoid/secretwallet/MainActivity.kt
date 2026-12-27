@@ -234,6 +234,18 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
                 composable(Routes.BACKUP) {
                     BackupScreen(
                         isLoading = uiState.isLoading,
+                        storageType = uiState.config.storageType,
+                        tableName = uiState.config.tableName,
+                        tableBackups = uiState.tableBackups,
+                        isBackupsLoading = uiState.isBackupsLoading,
+                        onRefreshTableBackups = { filter -> viewModel.loadTableBackups(filter) },
+                        onCreateTableBackup = { name, activeFilter ->
+                            viewModel.createTableBackup(name, activeFilter)
+                        },
+                        onRestoreLatestTableBackup = { filter ->
+                            viewModel.restoreLatestTableBackup(filter)
+                        },
+                        onRestoreTableBackup = { backup -> viewModel.restoreTableBackup(backup) },
                         onExportEncryptedJson = { uri -> viewModel.exportBackupJson(uri, decrypt = false) },
                         onExportDecryptedJson = { uri -> viewModel.exportBackupJson(uri, decrypt = true) },
                         onExportPlainTextDump = { uri -> viewModel.exportPlainTextDump(uri) },

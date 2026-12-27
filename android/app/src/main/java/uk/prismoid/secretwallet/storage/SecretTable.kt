@@ -2,6 +2,7 @@ package uk.prismoid.secretwallet.storage
 
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
+import uk.prismoid.secretwallet.model.TableBackup
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -12,7 +13,10 @@ interface SecretTable {
     fun hasTable(tableName: String? = null): Boolean
     fun createTable(tableName: String? = null)
     fun dropTable()
-    fun backupTable(backupName: String): String?
+    fun backupTable(backupName: String = "backup"): String?
+    fun restoreTable(backupName: String? = null): String?
+    fun restoreTableById(backupId: String): String?
+    fun listBackups(name: String? = null): List<TableBackup>
     fun cleanupTableBackups(backupName: String)
 
     fun insertRecord(

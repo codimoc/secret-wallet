@@ -9,6 +9,7 @@ import org.junit.Test
 import uk.prismoid.secretwallet.crypto.CryptUtils
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
+import uk.prismoid.secretwallet.model.TableBackup
 import uk.prismoid.secretwallet.model.WalletConfig
 import uk.prismoid.secretwallet.storage.SecretTable
 
@@ -16,14 +17,42 @@ class WalletRepositoryTest {
 
     private class InMemorySecretTable : SecretTable {
         val rows = LinkedHashMap<Pair<String, String>, Secret>()
+        private val snapshots = mutableListOf<Pair<TableBackup, Map<Pair<String, String>, Secret>>>()
+        private var nextBackupSeq = 1L
         var created = false
         var lastBackup: String? = null
 
         override fun hasTable(tableName: String?): Boolean = created
         override fun createTable(tableName: String?) { created = true }
         override fun dropTable() { rows.clear(); created = false }
-        override fun backupTable(backupName: String): String { lastBackup = backupName; return backupName }
-        override fun cleanupTableBackups(backupName: String) {}
+        override fun backupTable(backupName: String): String {
+            lastBackup = backupName
+            val seq = nextBackupSeq++
+            val id = "bkp://$backupName/$seq"
+            val backup = TableBackup(name = backupName, id = id, createdEpochMillis = 1_700_000_000_000L + seq * 1_000L)
+            snapshots += backup to LinkedHashMap(rows)
+            return id
+        }
+        override fun listBackups(name: String?): List<TableBackup> {
+            return snapshots
+                .map { it.first }
+                .filter { name.isNullOrEmpty() || it.name.startsWith(name) }
+                .sortedByDescending { it.createdEpochMillis ?: 0L }
+        }
+        override fun restoreTable(backupName: String?): String? {
+            val latest = listBackups(backupName).firstOrNull() ?: return null
+            return restoreTableById(latest.id)
+        }
+        override fun restoreTableById(backupId: String): String? {
+            val match = snapshots.firstOrNull { it.first.id == backupId } ?: return null
+            rows.clear()
+            rows.putAll(match.second)
+            created = true
+            return match.first.id
+        }
+        override fun cleanupTableBackups(backupName: String) {
+            snapshots.removeAll { it.first.name == backupName }
+        }
 
         override fun insertRecord(secret: Secret, memPassword: String, salt: String, timestamp: String) {
             rows[secret.domain to secret.access] = Secret(
@@ -126,5 +155,47 @@ class WalletRepositoryTest {
         assertEquals(1, devReconf.succeeded)
         assertTrue(devReconf.failed.isEmpty())
         assertEquals("xy67Gh!8", repo.getSecret("utilities", "smart power", newMemPwd)!!.password)
+    }
+
+    @Test
+    fun tableBackupListAndRestoreWorkflow() = runTest {
+        val table = InMemorySecretTable()
+        val config = WalletConfig(saltKey = CryptUtils.encryptKey("DevicePwd1!"))
+        val repo = WalletRepository(
+            tableProvider = { table },
+            configProvider = { config }
+        )
+        val memPwd = "Memorable1!"
+
+        // Default backup name is "backup"
+        repo.saveSecret(Secret("d1", "a1", "u1", "pwd_v1"), memPwd)
+        val defaultId = repo.backupTable(null)
+        assertNotNull(defaultId)
+        assertEquals("backup", table.lastBackup)
+
+        repo.saveSecret(Secret("d1", "a1", "u1", "pwd_v2"), memPwd)
+        val nightlyId = repo.backupTable("nightly_eu")
+        assertNotNull(nightlyId)
+
+        // List all (newest first) and list filtered by prefix
+        val all = repo.listBackups()
+        assertEquals(listOf(nightlyId, defaultId), all.map { it.id })
+
+        val filtered = repo.listBackups("night")
+        assertEquals(listOf(nightlyId), filtered.map { it.id })
+        assertTrue(repo.listBackups("missing").isEmpty())
+
+        // Delete secret, then restore latest matching "night"
+        repo.deleteSecret("d1", "a1")
+        assertNull(repo.getSecret("d1", "a1", memPwd))
+        assertEquals(nightlyId, repo.restoreTable("night"))
+        assertEquals("pwd_v2", repo.getSecret("d1", "a1", memPwd)!!.password)
+
+        // Restore specific earlier backup by id
+        assertEquals(defaultId, repo.restoreTableById(defaultId!!))
+        assertEquals("pwd_v1", repo.getSecret("d1", "a1", memPwd)!!.password)
+
+        // Non-matching restore returns null
+        assertNull(repo.restoreTable("does_not_exist"))
     }
 }

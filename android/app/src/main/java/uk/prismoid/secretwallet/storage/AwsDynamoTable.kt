@@ -6,6 +6,7 @@ import uk.prismoid.secretwallet.crypto.CryptUtils
 import uk.prismoid.secretwallet.model.AwsCredentials
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
+import uk.prismoid.secretwallet.model.TableBackup
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,7 +25,8 @@ class AwsDynamoException(
 class AwsDynamoTable(
     private val tableName: String,
     private val credentials: AwsCredentials,
-    private val endpointOverride: String? = null
+    private val endpointOverride: String? = null,
+    private val pollIntervalMs: Long = 1_500L
 ) : SecretTable {
 
     companion object {
@@ -87,8 +89,8 @@ class AwsDynamoTable(
         waitUntilTableActive(target)
     }
 
-    private fun waitUntilTableActive(target: String) {
-        val deadline = System.currentTimeMillis() + 60_000L
+    private fun waitUntilTableActive(target: String, timeoutMs: Long = 60_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             try {
                 val resp = invokeAction("DescribeTable", JSONObject().put("TableName", target))
@@ -97,8 +99,23 @@ class AwsDynamoTable(
             } catch (_: AwsDynamoException) {
                 // Table may still be initializing
             }
-            Thread.sleep(1_500L)
+            Thread.sleep(pollIntervalMs)
         }
+        throw AwsDynamoException(0, "Timeout", "Timed out waiting for table '$target' to become ACTIVE")
+    }
+
+    private fun waitUntilTableNotExists(target: String, timeoutMs: Long = 120_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                invokeAction("DescribeTable", JSONObject().put("TableName", target))
+            } catch (e: AwsDynamoException) {
+                if (e.errorType == "ResourceNotFoundException") return
+                throw e
+            }
+            Thread.sleep(pollIntervalMs)
+        }
+        throw AwsDynamoException(0, "Timeout", "Timed out waiting for table '$target' to be deleted")
     }
 
     override fun dropTable() {
@@ -114,17 +131,91 @@ class AwsDynamoTable(
         return resp.optJSONObject("BackupDetails")?.optString("BackupArn")
     }
 
+    private fun fetchAllBackupSummaries(): List<JSONObject> {
+        val all = mutableListOf<JSONObject>()
+        var lastEvaluatedArn: String? = null
+        do {
+            val body = JSONObject().put("TableName", tableName)
+            if (lastEvaluatedArn != null) {
+                body.put("ExclusiveStartBackupArn", lastEvaluatedArn)
+            }
+            val resp = invokeAction("ListBackups", body)
+            val summaries = resp.optJSONArray("BackupSummaries")
+            if (summaries != null) {
+                for (i in 0 until summaries.length()) {
+                    all += summaries.getJSONObject(i)
+                }
+            }
+            lastEvaluatedArn = resp.optString("LastEvaluatedBackupArn", "").ifEmpty { null }
+        } while (lastEvaluatedArn != null)
+        return all
+    }
+
+    override fun listBackups(name: String?): List<TableBackup> {
+        val summaries = fetchAllBackupSummaries()
+        return summaries
+            .asSequence()
+            .filter { it.optString("BackupStatus") == "AVAILABLE" }
+            .filter { summary ->
+                val bkpName = summary.optString("BackupName", "")
+                name.isNullOrEmpty() || bkpName.startsWith(name)
+            }
+            .map { summary ->
+                TableBackup(
+                    name = summary.optString("BackupName", ""),
+                    id = summary.optString("BackupArn", ""),
+                    createdEpochMillis = parseBackupCreationEpochMillis(summary)
+                )
+            }
+            .sortedWith(
+                compareByDescending<TableBackup> { it.createdEpochMillis != null }
+                    .thenByDescending { it.createdEpochMillis ?: 0L }
+            )
+            .toList()
+    }
+
+    override fun restoreTable(backupName: String?): String? {
+        val latest = listBackups(backupName).firstOrNull() ?: return null
+        return restoreTableById(latest.id)
+    }
+
+    override fun restoreTableById(backupId: String): String? {
+        if (backupId.isBlank()) return null
+        if (hasTable()) {
+            invokeAction("DeleteTable", JSONObject().put("TableName", tableName))
+            waitUntilTableNotExists(tableName)
+        }
+        invokeAction(
+            "RestoreTableFromBackup",
+            JSONObject()
+                .put("TargetTableName", tableName)
+                .put("BackupArn", backupId)
+        )
+        waitUntilTableActive(tableName, timeoutMs = 300_000L)
+        return backupId
+    }
+
     override fun cleanupTableBackups(backupName: String) {
-        val resp = invokeAction("ListBackups", JSONObject().put("TableName", tableName))
-        val summaries = resp.optJSONArray("BackupSummaries") ?: return
-        for (i in 0 until summaries.length()) {
-            val summary = summaries.getJSONObject(i)
+        val summaries = fetchAllBackupSummaries()
+        for (summary in summaries) {
             if (summary.optString("BackupName") == backupName) {
                 val arn = summary.optString("BackupArn")
                 if (arn.isNotBlank()) {
                     invokeAction("DeleteBackup", JSONObject().put("BackupArn", arn))
                 }
             }
+        }
+    }
+
+    private fun parseBackupCreationEpochMillis(summary: JSONObject): Long? {
+        if (!summary.has("BackupCreationDateTime") || summary.isNull("BackupCreationDateTime")) {
+            return null
+        }
+        val raw = summary.opt("BackupCreationDateTime")
+        return when (raw) {
+            is Number -> (raw.toDouble() * 1000.0).toLong()
+            is String -> raw.toDoubleOrNull()?.let { (it * 1000.0).toLong() }
+            else -> null
         }
     }
 
