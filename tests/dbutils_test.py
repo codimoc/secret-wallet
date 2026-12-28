@@ -411,6 +411,29 @@ def test_reconf_salt_key(storage, insert_records):
     with pytest.raises(cryptography.fernet.InvalidToken):
         du.get_secret('d1', 'a1', old_mem)
 
+@pytest.mark.slow
+@pytest.mark.parametrize("storage", storages)
+def test_backup_restore_table(storage, insert_records, cleanup_backups):
+    parameters.set_storage_type(storage)
+    du._cleanup_table_backups('backup')
+    backups = du.list_backups('backup')
+    assert 0 == len(backups)
+    #backup the table
+    du.backup_table('backup')
+    backups = du.list_backups('backup')
+    assert 1 == len(backups)
+    #count the secrets in the table
+    secrets = du.list_secrets(None)    
+    assert 3 == len(secrets)    
+    #delete all secrets in the table
+    du.delete_secrets(secrets)
+    secrets = du.list_secrets(None)    
+    assert 0 == len(secrets)
+    #now restore the table
+    du.restore_table('backup')
+    secrets = du.list_secrets(None)    
+    assert 3 == len(secrets)    
+
 @pytest.mark.parametrize("storage", storages)            
 def test_query_records(storage, insert_records):
     parameters.set_storage_type(storage)
