@@ -66,6 +66,14 @@ def confirm_rename(secrets):
     if not answ.lower().startswith('y'):
         exit(1)
 
+def confirm_change_device_password():
+    "Confirm you really want to change device password"
+    my_output('Changing the device password without re-encrypting the secrets.')
+    my_output('This could be dangerous, as all secrets will become unreadable if they were not previously encrypted with the new device password.')
+    answ  = my_input('Please confirm that you want to change the device password. (yes/no)')
+    if not answ.lower().startswith('y'):
+        exit(1)
+
 def my_input(question):
     "Mockable input function"
     return input(question)
