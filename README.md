@@ -206,14 +206,16 @@ This section describes the main commands of this application:
 *	**qget**: Searches for secrets containig a given subtext in their domain or access names. Once a list of secrets
 that match the given pattern is found, the secrets are tagged with a progressive number and the user can select the one to retrieve and display.
 *	**conf**: Configures some parameters for this application. It is possible to list all parameters with the -l option,
- or to configure the timeout and lifetime (in seconds), the log level, the storage type, or the table name.
+ or to configure the timeout and lifetime (in seconds), the log level, the storage type, the table name or the
+ device password.
  The timeout is the amount of time in seconds along which the memorable password is remembered without been re-asked.
  The lifetime determines the lifetime of the background process that manages the temporary storage of
  the memorable password. The value of the lifetime parameter should be bigger than the password timeout.
  The logging level is one of debug, info, warning, critical, error or fatal. The storage_type determines the
  type of storage used: aws_dynamo for remote storage on AWS or local_sqlite for SQLite based local storage.
  The table_name determines the name of the table used to store secrets and can be changed with the -tn (or --tablename) option.
-*	**reconf**: Reconfigures either the memorable or the device password. All secrets will be re-encryted with the changed password. It is not possible to change both passwords at the same time. Depending on the size of the wallet, this operation might take some time. A backup of the old table is also performed.
+ The device password can be changed without re-encrypting all secrets using the -dp (or --devicepassword) flag (see **reconf** for re-encryption). This functionality is dangerous because all secrets will become unreadable if they were not previously encrypted with the new device password (e.g. if the device password is changed before the secrets are encrypted). However, it is useful when another device sharing the same table has already been reconfigured with a new device password via **reconf**: in that situation the secrets have already been re-encrypted, and all remaining devices need to update their local device password without re-encrypting again.
+*	**reconf**: Reconfigures either the memorable password (_-m_ / _--memorable_) or the device password (_-d_ / _--device_). All secrets in the table are decrypted and re-encrypted with the new password, and a backup of the table is automatically created beforehand. It is not possible to change both passwords at the same time, and depending on the size of the wallet this operation may take some time. When reconfiguring the device password with _-d_, any active session is stopped, the user confirms the warning prompt and provides the existing memorable password plus the new device password, every secret is re-encrypted with the new device key, and the local device `key` in *secretwallet.json* is updated. Any other devices sharing the same table must then update their local device password without re-encrypting by running `secret_wallet conf -dp`.
 *	**help**: Display the main help.
 *	**version**: Returns the release version number.
 *	**shell**: Works in a separate shell. This is to facilitate usage on a Windows platform, in the absence of backround processes.
@@ -312,14 +314,39 @@ In addition, this configuration function can be used to change the storage type,
 
         secret_wallet conf -st local_sqlite
 
-Finally, the table name used to store secrets can be updated in the configuration file with the _-tn_ (or _--tablename_) option, for example:
+The table name used to store secrets can also be updated in the configuration file with the _-tn_ (or _--tablename_) option, for example:
 
         secret_wallet conf -tn my_secrets_table
 
-## <a id="reconfiguration"></a>Reconfiguration
-The reconfiguration process allows the re-encryption of all existing secrets when the device password or the memorable password are changed. In this scenario all secrets need to be retrieved, decrypted and re-encrypted with the new key(s). This can be done with the **reconf** command, with optional parameters set to *-d* for a change of device password, and to *-m* for a change of memorable password.
+### Changing the device password (_-dp_)
+The device encryption key stored in *secretwallet.json* can be updated directly without re-encrypting the secrets in the store by passing the boolean flag _-dp_ (or _--devicepassword_):
 
-When this action is performed, a backup copy of the table containing the secrets is stored on the cloud. This can be used to restore the state of the table later on, if a roll-back is required.
+        secret_wallet conf -dp
+
+Because _-dp_ is a flag, no password is passed on the command line. Instead, the command asks for explicit confirmation (`yes/no`) and then interactively prompts for the new device password (validating password strength and requiring a second verification entry) before updating the `key` entry in *secretwallet.json*.
+
+> **Warning**: Unlike [reconfiguration](#reconfiguration) (`secret_wallet reconf -d`), this option does **not** re-encrypt existing secrets. Using it before the secrets have been encrypted with the new device password will make all existing secrets unreadable.
+
+This option is intended for multi-device setups sharing the same secrets table: after one device changes the device password and re-encrypts the table using `secret_wallet reconf -d`, each remaining device can run `secret_wallet conf -dp` with the same new device password so its local configuration matches the already re-encrypted secrets.
+
+## <a id="reconfiguration"></a>Reconfiguration
+The reconfiguration process allows the re-encryption of all existing secrets when either the memorable password or the device password is changed. In this scenario all secrets in the store are retrieved, decrypted with the existing credentials, and re-encrypted with the new password. This is performed with the **reconf** command using either _-m_ (_--memorable_) for a change of memorable password or _-d_ (_--device_) for a change of device password (the two options cannot be used at the same time):
+
+        secret_wallet reconf -m
+        secret_wallet reconf -d
+
+Before modifying any records, a backup of the secrets table is automatically created on the configured storage (AWS DynamoDB or local SQLite). If a roll-back is ever required, the previous state of the table can be restored using the [backup and restore](#backup_restore) commands (e.g. `secret_wallet restore`).
+
+### Reconfiguring the device password with re-encryption (_-d_)
+Running `secret_wallet reconf -d` (or `secret_wallet reconf --device`) performs a full device-password rotation across the entire wallet:
+
+1. **Session stop & warning confirmation**: Any running background session is stopped, and a warning is displayed explaining that all secrets will be re-encrypted and will no longer be readable with the old device key. You must confirm (`yes/no`) to proceed.
+2. **Password prompts**: You are prompted for your existing memorable password (needed together with the current device key to decrypt the stored secrets) and then for the new device password (which is checked against the [password strength](#passwords) rules and verified by entering it a second time).
+3. **Automatic table backup**: A backup of the current secrets table is created on the configured storage before any secret is modified.
+4. **Re-encryption of all secrets**: Every secret in the table is read, decrypted using the existing memorable password and old device key, and re-encrypted using the same memorable password together with the new device key. Depending on the number of secrets in the wallet, this step may take some time.
+5. **Local configuration update**: Once re-encryption finishes, the encrypted device key (`key`) in *home/.secretwallet/secretwallet.json* is automatically updated to the new device password.
+
+> **Multi-device note**: Because all secrets in the shared table are now encrypted with the new device password, any other device configured against the same table will fail to decrypt them (`InvalidToken`) until its local device key is updated. Do **not** run `reconf -d` again on those other devices; instead, update each remaining device with [`secret_wallet conf -dp`](#customization) using the same new device password so only its local *secretwallet.json* is updated without re-encrypting the table again.
 
 ## <a id="backup_restore"></a>Backup and restore
 In addition to JSON export/import (`save` and `load`), the **secret wallet** supports native table-level backups and restores on both AWS DynamoDB and local SQLite storage using the **backup**, **blist**, and **restore** commands:

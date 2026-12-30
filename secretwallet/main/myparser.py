@@ -391,13 +391,20 @@ class Parser(object):
     def conf(self):
         """
            Configures some parameters for this application. It is possible to list all parameters with the -l option,
-           or to configure the timeout and lifetime (in seconds), the log level, the storage type, or the table name.
+           or to configure the timeout and lifetime (in seconds), the log level, the storage type, the table name or the
+           device password.
            The timeout is the amount of time in seconds along which the memorable password is remembered without been re-asked.
            The lifetime determines the lifetime of the background process that manages the temporary storage of
            the memorable password. The value of the lifetime parameter should be bigger than the password timeout.
            The logging level is one of debug, info, warning, critical, error or fatal. The storage_type determines the
            type of storage used: aws_dynamo for remote storage on AWS or local_sqlite for SQLite based local storage.
            The table_name determines the name of the table used to store secrets.
+           The device password can be changed without re-encrypting all secrets (see reconf for this). This functionality
+           is dngerous because all secrets will become unreadable if they were not previously encrypted with the new
+           device password (e.g. if the new device password is changed before the secrets are encrypted). Howver this
+           functionality could be used when a different device has been reconfigured with the same table name and with
+           the a new device password. In this situation the secrets will have been re-encrypted with the new device password
+           and all remaining devices need to chenge the password without re-encryption (achieved by calling reconf).
         """
         parser = argparse.ArgumentParser(
             description=self.conf.__doc__,
@@ -432,6 +439,12 @@ class Parser(object):
                             '--tablename',
                             dest = 'tablename',
                             help='Name of the table used to store secrets')
+        parser.add_argument('-dp',
+                            '--devicepassword',
+                            dest = 'devicepassword',
+                            action = 'store_true',
+                            default = False,
+                            help='Device password')
 
         args = iou.my_parse(parser,sys.argv[2:])
         if args is None:
@@ -462,15 +475,25 @@ class Parser(object):
                         conf['table_name'] = args.tablename.strip()
                     else:
                         iou.my_output("The passed table_name is not valid")
+                if args.devicepassword:
+                    iou.confirm_change_device_password()
+                    new_device = pm.get_password("New device password", 3)
+                    conf['key'] = encrypt_key(new_device)
+                    
                 set_configuration_data(conf)
         except Exception as e:
             iou.my_output(repr(e))
 
     def reconf(self):
         """
-           Reconfigures either the memorable or the device password. All secrets will be re-encryted with the changed password.
-           It is not possible to change both passwords at the same time. Depending on the size of the wallet, this operation
-           might take some time. A backup of the old table is also performed.
+           Reconfigures either the memorable password (-m / --memorable) or the device password (-d / --device).
+           All secrets will be decrypted and re-encrypted with the changed password. It is not possible to change
+           both passwords at the same time. Depending on the size of the wallet, this operation might take some time.
+           A backup of the old table is automatically performed beforehand.
+           When reconfiguring the device password (-d), any active session is stopped, all secrets are re-encrypted
+           using the existing memorable password and the new device password, and the local device key in
+           secretwallet.json is updated. Other devices sharing the same table should then update their local device
+           password without re-encrypting by running 'secret_wallet conf -dp'.
         """
         parser = argparse.ArgumentParser(
             description=self.reconf.__doc__,

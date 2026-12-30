@@ -848,6 +848,43 @@ class WalletViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Updates only the local device encryption key without re-encrypting any secrets
+     * in the table (mirrors `secret_wallet conf -dp`).
+     */
+    fun configureDevicePassword(newDevicePassword: String, onFinished: () -> Unit = {}) {
+        sessionManager.lock()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    selectedSecret = null
+                )
+            }
+            try {
+                repository.configureDevicePassword(
+                    newDevicePassword = newDevicePassword,
+                    onNewSaltReady = { newSalt -> configStore.updateSaltKey(newSalt) }
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = "Device password updated without re-encrypting secrets."
+                    )
+                }
+                onFinished()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Failed to update device password"
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun readTextFromUri(uri: Uri): String = withContext(Dispatchers.IO) {
         appContext.contentResolver.openInputStream(uri)?.use { input ->
             input.bufferedReader(StandardCharsets.UTF_8).readText()

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,6 +56,7 @@ import uk.prismoid.secretwallet.model.StorageType
 import uk.prismoid.secretwallet.model.WalletConfig
 import uk.prismoid.secretwallet.model.WalletConstants
 import uk.prismoid.secretwallet.ui.WalletUiState
+import uk.prismoid.secretwallet.ui.components.ConfigureDevicePasswordDialog
 import uk.prismoid.secretwallet.ui.components.PasswordTextField
 import uk.prismoid.secretwallet.ui.components.ReconfPasswordDialog
 
@@ -68,6 +70,7 @@ fun SettingsScreen(
     onTestAws: (WalletConfig, (Boolean, String) -> Unit) -> Unit,
     onReconfMemorable: (oldMem: String, newMem: String) -> Unit,
     onReconfDevice: (memPwd: String, newDevicePwd: String) -> Unit,
+    onConfigureDevicePassword: (newDevicePwd: String) -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(
@@ -103,6 +106,7 @@ fun SettingsScreen(
                 onTestAws = onTestAws,
                 onReconfMemorable = onReconfMemorable,
                 onReconfDevice = onReconfDevice,
+                onConfigureDevicePassword = onConfigureDevicePassword,
                 modifier = contentModifier
             )
         }
@@ -188,6 +192,7 @@ private fun SettingsUnlockedContent(
     onTestAws: (WalletConfig, (Boolean, String) -> Unit) -> Unit,
     onReconfMemorable: (oldMem: String, newMem: String) -> Unit,
     onReconfDevice: (memPwd: String, newDevicePwd: String) -> Unit,
+    onConfigureDevicePassword: (newDevicePwd: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cfg = uiState.config
@@ -205,6 +210,7 @@ private fun SettingsUnlockedContent(
     var awsTestResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showReconfMemDialog by remember { mutableStateOf(false) }
     var showReconfDeviceDialog by remember { mutableStateOf(false) }
+    var showConfDeviceDialog by remember { mutableStateOf(false) }
 
     fun buildConfig(): WalletConfig {
         val parsedTimeout = timeoutText.toIntOrNull()?.coerceIn(10, 3600) ?: WalletConstants.DEFAULT_SESSION_TIMEOUT
@@ -422,6 +428,39 @@ private fun SettingsUnlockedContent(
                 }
             }
 
+            // Device password configuration without re-encryption (conf -dp)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Configure Device Password (No Re-encryption)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Matches 'secret_wallet conf -dp'. Updates only this device's local encryption key without re-encrypting secrets. Use this after another device sharing the same table has already re-encrypted it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { showConfDeviceDialog = true },
+                        enabled = !uiState.isLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("Set Device Password Without Re-encrypting")
+                    }
+                }
+            }
+
             Text(
                 text = "Secret Wallet Android v${BuildConfig.VERSION_NAME} • Compatible with secret-wallet-codimoc CLI",
                 style = MaterialTheme.typography.labelSmall,
@@ -450,6 +489,16 @@ private fun SettingsUnlockedContent(
                 onReconfDevice(memPwd, newDevicePwd)
             },
             onDismiss = { showReconfDeviceDialog = false }
+        )
+    }
+
+    if (showConfDeviceDialog) {
+        ConfigureDevicePasswordDialog(
+            onConfirm = { newDevicePwd ->
+                showConfDeviceDialog = false
+                onConfigureDevicePassword(newDevicePwd)
+            },
+            onDismiss = { showConfDeviceDialog = false }
         )
     }
 

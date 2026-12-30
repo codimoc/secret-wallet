@@ -2,11 +2,14 @@ package uk.prismoid.secretwallet.data
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import uk.prismoid.secretwallet.crypto.CryptUtils
+import uk.prismoid.secretwallet.crypto.InvalidTokenException
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
 import uk.prismoid.secretwallet.model.TableBackup
@@ -197,5 +200,95 @@ class WalletRepositoryTest {
 
         // Non-matching restore returns null
         assertNull(repo.restoreTable("does_not_exist"))
+    }
+
+    @Test
+    fun configureDevicePasswordUpdatesSaltWithoutReencryptingSecrets() = runTest {
+        val sharedTable = InMemorySecretTable()
+        val initialSalt = CryptUtils.encryptKey("DevicePwd1!")
+        var deviceAConfig = WalletConfig(saltKey = initialSalt)
+        var deviceBConfig = WalletConfig(saltKey = initialSalt)
+
+        val repoA = WalletRepository(
+            tableProvider = { sharedTable },
+            configProvider = { deviceAConfig }
+        )
+        val repoB = WalletRepository(
+            tableProvider = { sharedTable },
+            configProvider = { deviceBConfig }
+        )
+
+        val memPwd = "Memorable1!"
+        val newDevicePwd = "NewDevice2!"
+
+        repoA.saveSecret(
+            Secret("cloud", "aws", "admin@example.com", "TopSecret#9", mapOf("region" to "eu-west-1")),
+            memPwd
+        )
+        assertEquals("TopSecret#9", repoB.getSecret("cloud", "aws", memPwd)!!.password)
+
+        // Device A rotates the device password and re-encrypts the shared table (reconf -d)
+        val reconfResult = repoA.reconfDevicePassword(
+            memPassword = memPwd,
+            newDevicePassword = newDevicePwd,
+            onNewSaltReady = { newSalt -> deviceAConfig = deviceAConfig.copy(saltKey = newSalt) }
+        )
+        assertEquals(1, reconfResult.succeeded)
+        assertTrue(reconfResult.failed.isEmpty())
+
+        // Device B still holds the old salt and cannot decrypt
+        try {
+            repoB.getSecret("cloud", "aws", memPwd)
+            fail("Expected InvalidTokenException before updating device B's local device password")
+        } catch (_: InvalidTokenException) {
+            // expected
+        }
+
+        // Snapshot encrypted table state and backup count before conf -dp
+        val rowsBefore = LinkedHashMap(sharedTable.rows)
+        val backupsBefore = sharedTable.listBackups().size
+
+        // Device B updates only its local device password without re-encrypting (conf -dp)
+        val updatedSalt = repoB.configureDevicePassword(newDevicePwd) { newSalt ->
+            deviceBConfig = deviceBConfig.copy(saltKey = newSalt)
+        }
+
+        // Table rows and backups are untouched
+        assertEquals(rowsBefore, sharedTable.rows)
+        assertEquals(backupsBefore, sharedTable.listBackups().size)
+
+        // Salt matches new device password and Device B can now decrypt the already re-encrypted secret
+        assertEquals(deviceAConfig.saltKey, updatedSalt)
+        assertTrue(CryptUtils.verifyDevicePassword(newDevicePwd, deviceBConfig.saltKey))
+        val decrypted = repoB.getSecret("cloud", "aws", memPwd)
+        assertNotNull(decrypted)
+        assertEquals("admin@example.com", decrypted!!.userId)
+        assertEquals("TopSecret#9", decrypted.password)
+        assertEquals("eu-west-1", decrypted.info["region"])
+    }
+
+    @Test
+    fun configureDevicePasswordRejectsWeakPassword() = runTest {
+        val table = InMemorySecretTable()
+        val initialSalt = CryptUtils.encryptKey("DevicePwd1!")
+        var config = WalletConfig(saltKey = initialSalt)
+        val repo = WalletRepository(
+            tableProvider = { table },
+            configProvider = { config }
+        )
+
+        var callbackInvoked = false
+        try {
+            repo.configureDevicePassword("weak") { newSalt ->
+                callbackInvoked = true
+                config = config.copy(saltKey = newSalt)
+            }
+            fail("Expected IllegalArgumentException for weak device password")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        assertFalse(callbackInvoked)
+        assertEquals(initialSalt, config.saltKey)
     }
 }

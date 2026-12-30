@@ -17,7 +17,7 @@ Native Android (Kotlin + Jetpack Compose + Material 3) companion and mobile port
   - Add / Edit Secrets (`set`) with dynamic extra info key-value fields and built-in strong password generator.
   - Rename (`rename`) and Delete secret / single info key / entire domain (`delete`).
   - Backup, Restore & Export (`save`, `load`, `dump`) via Android Storage Access Framework — encrypted JSON, decrypted JSON, plaintext report, and `secretwallet.json` config export.
-  - Settings & Key Reconfiguration (`conf`, `reconf -m`, `reconf -d`) with automatic table backup and live re-encryption progress.
+  - Settings & Key Reconfiguration (`conf`, `conf -dp`, `reconf -m`, `reconf -d`) with automatic table backup, live re-encryption progress, and local-only device password updates for multi-device setups.
 - **Mobile Security**:
   - Memorable password is **never stored on disk** — held only in RAM inside `SessionManager` with configurable sliding timeout (default 60s) and optional auto-lock on app background.
   - Device salt key and AWS credentials are stored in Android Keystore-backed `EncryptedSharedPreferences`.

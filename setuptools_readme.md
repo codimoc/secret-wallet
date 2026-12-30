@@ -4,6 +4,7 @@ Use the virtual environment to build and test the project:
 
 ```bash
 source .venv/bin/activate
+hash -r
 python -m build
 which secret_wallet
 secret_wallet version
@@ -11,6 +12,7 @@ pytest
 pytest -m 'not slow'
 pytest -m 'integration'
 pytest -m 'not slow and not integration'
+pip install -e .
 ```
 
 ## Command Reference
@@ -25,3 +27,5 @@ pytest -m 'not slow and not integration'
 | `pytest -m 'not slow'` | Run all tests except slow tests. |
 | `pytest -m 'integration'` | Run all integration tests. |
 | `pytest -m 'not slow and not integration'` | Run all tests except slow and integration tests. |
+| `hash -r` | Clear the cache of where the shell finds executables |
+| `pip install -e .` | Install the project in editable mode |
