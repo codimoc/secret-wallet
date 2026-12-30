@@ -3,6 +3,7 @@ package uk.prismoid.secretwallet.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uk.prismoid.secretwallet.crypto.CryptUtils
+import uk.prismoid.secretwallet.crypto.PasswordPolicy
 import uk.prismoid.secretwallet.model.Secret
 import uk.prismoid.secretwallet.model.SecretKey
 import uk.prismoid.secretwallet.model.TableBackup
@@ -306,6 +307,24 @@ class WalletRepository(
             onNewSaltReady(newSalt)
         }
         ReconfResult(succeeded = succeeded, failed = failed, backupId = backupId)
+    }
+
+    /**
+     * Derives and applies a new device encryption salt key without re-encrypting any secrets
+     * in the table (mirrors `conf -dp`).
+     *
+     * Intended for multi-device setups where another device sharing the same table has already
+     * re-encrypted all secrets with the new device password via `reconf -d`.
+     */
+    suspend fun configureDevicePassword(
+        newDevicePassword: String,
+        onNewSaltReady: (String) -> Unit
+    ): String = withContext(Dispatchers.Default) {
+        val check = PasswordPolicy.validate(newDevicePassword)
+        require(check.isValid) { check.firstError ?: "Invalid device password" }
+        val newSalt = CryptUtils.encryptKey(newDevicePassword)
+        onNewSaltReady(newSalt)
+        newSalt
     }
 
     private fun renameInTable(

@@ -271,6 +271,9 @@ private fun SecretWalletApp(viewModel: WalletViewModel) {
                         onReconfDevice = { memPwd, newDev ->
                             viewModel.reconfigureDevicePassword(memPwd, newDev) {}
                         },
+                        onConfigureDevicePassword = { newDev ->
+                            viewModel.configureDevicePassword(newDev)
+                        },
                         onBack = {
                             viewModel.lockSettings()
                             navController.popBackStack()

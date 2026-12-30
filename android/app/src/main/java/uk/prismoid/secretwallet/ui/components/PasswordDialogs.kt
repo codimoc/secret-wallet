@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -340,4 +343,116 @@ fun ReconfPasswordDialog(
             }
         }
     )
+}
+
+@Composable
+fun ConfigureDevicePasswordDialog(
+    onConfirm: (newDevicePassword: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var warningConfirmed by remember { mutableStateOf(false) }
+    var newPwd by remember { mutableStateOf("") }
+    var confirmNewPwd by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    if (!warningConfirmed) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Change Device Password Without Re-encrypting?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Changing the device password without re-encrypting the secrets is dangerous: all existing secrets will become unreadable if they were not previously encrypted with the new device password.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Only proceed if another device sharing the same table has already re-encrypted the secrets with the new device password (e.g. via 'reconf -d').",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { warningConfirmed = true }) {
+                    Text("Continue", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Configure Device Password") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Secrets in the table will NOT be re-encrypted. Only this device's local encryption key will be updated.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    PasswordTextField(
+                        value = newPwd,
+                        onValueChange = {
+                            newPwd = it
+                            error = null
+                        },
+                        label = "New device password"
+                    )
+                    PasswordStrengthChecklist(password = newPwd)
+                    PasswordTextField(
+                        value = confirmNewPwd,
+                        onValueChange = {
+                            confirmNewPwd = it
+                            error = null
+                        },
+                        label = "Confirm new device password"
+                    )
+                    if (error != null) {
+                        Text(
+                            text = error!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val check = PasswordPolicy.validate(newPwd)
+                        if (!check.isValid) {
+                            error = check.firstError
+                            return@TextButton
+                        }
+                        if (newPwd != confirmNewPwd) {
+                            error = "New passwords do not match"
+                            return@TextButton
+                        }
+                        onConfirm(newPwd)
+                    }
+                ) {
+                    Text("Update Key")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
